@@ -1,0 +1,51 @@
+{
+  "name": "포켓몬 공식 도감 1,025",
+  "short_name": "포켓몬 도감",
+  "description": "1~9세대 1,025종 한국어 포켓몬 도감 · AI 카메라 사진 검색 · 속성 · 진화 · 스킬 · 오프라인 지원",
+  "lang": "ko",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "theme_color": "#e3350d",
+  "background_color": "#f5f6f8",
+  "categories": ["entertainment", "games", "reference"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "AI 사진 검색",
+      "short_name": "AI 카메라",
+      "description": "카메라나 사진으로 포켓몬 바로 찾기",
+      "url": "./?tab=camera",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "내 도감 (포획·즐겨찾기)",
+      "short_name": "내 도감",
+      "description": "잡은 포켓몬과 즐겨찾기 목록 보기",
+      "url": "./?tab=collection",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

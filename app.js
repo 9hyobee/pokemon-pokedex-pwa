@@ -1,0 +1,1471 @@
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. CONSTANTS & STORAGE KEYS
+  // =========================================================================
+  const ORT_CDN_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+  const ONNX_MODEL_URL = 'https://huggingface.co/Sutadasuto/pokedex_project/resolve/main/pokemon_classifier_1025.onnx';
+  const ONNX_CACHE_KEY = 'sutadasuto_densenet121_1025_v1';
+  const STORAGE_GEMINI = 'pokedex_pwa_gemini_key_v1';
+  const STORAGE_CAUGHT = 'pokedex_pwa_caught_v1';
+  const STORAGE_FAV = 'pokedex_pwa_fav_v1';
+  const STORAGE_THEME = 'pokedex_pwa_theme_v1';
+  const STORAGE_BANNER_DISMISSED = 'pokedex_pwa_ios_banner_v1';
+
+  const TYPES = {
+    normal:   { ko: '노말',   bg: '#9CA3AF', fg: '#111827' },
+    fire:     { ko: '불꽃',   bg: '#EA580C', fg: '#FFFFFF' },
+    water:    { ko: '물',     bg: '#2563EB', fg: '#FFFFFF' },
+    grass:    { ko: '풀',     bg: '#16A34A', fg: '#FFFFFF' },
+    electric: { ko: '전기',   bg: '#EAB308', fg: '#111827' },
+    ice:      { ko: '얼음',   bg: '#0891B2', fg: '#FFFFFF' },
+    fighting: { ko: '격투',   bg: '#B91C1C', fg: '#FFFFFF' },
+    poison:   { ko: '독',     bg: '#7E22CE', fg: '#FFFFFF' },
+    ground:   { ko: '땅',     bg: '#B45309', fg: '#FFFFFF' },
+    flying:   { ko: '비행',   bg: '#4F46E5', fg: '#FFFFFF' },
+    psychic:  { ko: '에스퍼', bg: '#DB2777', fg: '#FFFFFF' },
+    bug:      { ko: '벌레',   bg: '#65A30D', fg: '#FFFFFF' },
+    rock:     { ko: '바위',   bg: '#78716C', fg: '#FFFFFF' },
+    ghost:    { ko: '고스트', bg: '#4338CA', fg: '#FFFFFF' },
+    dragon:   { ko: '드래곤', bg: '#4338CA', fg: '#FFFFFF' },
+    dark:     { ko: '악',     bg: '#334155', fg: '#FFFFFF' },
+    steel:    { ko: '강철',   bg: '#64748B', fg: '#FFFFFF' },
+    fairy:    { ko: '페어리', bg: '#EC4899', fg: '#FFFFFF' },
+  };
+  const TYPE_KEYS = Object.keys(TYPES);
+
+  const GENERATIONS = [
+    { id: 0, label: '전체' },
+    { id: 1, label: '1세대 관동' },
+    { id: 2, label: '2세대 성도' },
+    { id: 3, label: '3세대 호연' },
+    { id: 4, label: '4세대 신오' },
+    { id: 5, label: '5세대 하나' },
+    { id: 6, label: '6세대 칼로스' },
+    { id: 7, label: '7세대 알로라' },
+    { id: 8, label: '8세대 가라르' },
+    { id: 9, label: '9세대 팔데아' },
+  ];
+
+  const TYPE_CHART = {
+    normal:   { rock: 0.5, ghost: 0, steel: 0.5 },
+    fire:     { fire: 0.5, water: 0.5, grass: 2, ice: 2, bug: 2, rock: 0.5, dragon: 0.5, steel: 2 },
+    water:    { fire: 2, water: 0.5, grass: 0.5, ground: 2, rock: 2, dragon: 0.5 },
+    grass:    { fire: 0.5, water: 2, grass: 0.5, poison: 0.5, ground: 2, flying: 0.5, bug: 0.5, rock: 2, dragon: 0.5, steel: 0.5 },
+    electric: { water: 2, grass: 0.5, electric: 0.5, ground: 0, flying: 2, dragon: 0.5 },
+    ice:      { fire: 0.5, water: 0.5, grass: 2, ice: 0.5, ground: 2, flying: 2, dragon: 2, steel: 0.5 },
+    fighting: { normal: 2, ice: 2, poison: 0.5, flying: 0.5, psychic: 0.5, bug: 0.5, rock: 2, ghost: 0, dark: 2, steel: 2, fairy: 0.5 },
+    poison:   { grass: 2, poison: 0.5, ground: 0.5, rock: 0.5, ghost: 0.5, steel: 0, fairy: 2 },
+    ground:   { fire: 2, grass: 0.5, electric: 2, poison: 2, flying: 0, bug: 0.5, rock: 2, steel: 2 },
+    flying:   { grass: 2, electric: 0.5, fighting: 2, bug: 2, rock: 0.5, steel: 0.5 },
+    psychic:  { fighting: 2, poison: 2, psychic: 0.5, dark: 0, steel: 0.5 },
+    bug:      { fire: 0.5, grass: 2, fighting: 0.5, poison: 0.5, flying: 0.5, psychic: 2, ghost: 0.5, dark: 2, steel: 0.5, fairy: 0.5 },
+    rock:     { fire: 2, ice: 2, fighting: 0.5, ground: 0.5, flying: 2, bug: 2, steel: 0.5 },
+    ghost:    { normal: 0, psychic: 2, ghost: 2, dark: 0.5 },
+    dragon:   { dragon: 2, steel: 0.5, fairy: 0 },
+    dark:     { fighting: 0.5, psychic: 2, ghost: 2, dark: 0.5, fairy: 0.5 },
+    steel:    { fire: 0.5, water: 0.5, electric: 0.5, ice: 2, rock: 2, steel: 0.5, fairy: 2 },
+    fairy:    { fire: 0.5, fighting: 2, poison: 0.5, dragon: 2, dark: 2, steel: 0.5 },
+  };
+
+  function getDefenseMatchups(defTypes) {
+    const weak = [], resist = [], immune = [];
+    for (const atk of TYPE_KEYS) {
+      let mult = 1;
+      for (const def of defTypes) {
+        const m = TYPE_CHART[atk][def];
+        if (m !== undefined) mult *= m;
+      }
+      if (mult === 0) immune.push({ type: atk, mult });
+      else if (mult > 1) weak.push({ type: atk, mult });
+      else if (mult < 1) resist.push({ type: atk, mult });
+    }
+    weak.sort((a, b) => b.mult - a.mult);
+    resist.sort((a, b) => a.mult - b.mult);
+    return { weak, resist, immune };
+  }
+
+  const CHOSUNG = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+  function toChosung(str) {
+    let out = '';
+    for (const ch of str) {
+      const code = ch.charCodeAt(0);
+      out += (code >= 0xAC00 && code <= 0xD7A3) ? CHOSUNG[Math.floor((code - 0xAC00) / 588)] : ch;
+    }
+    return out;
+  }
+
+  const formatNo = (id) => 'No. ' + String(id).padStart(4, '0');
+  const spriteUrl = (id) => `./images/${id}.webp`;
+  const typePillHTML = (k, lg = false, suffix = '') => {
+    const t = TYPES[k];
+    return t ? `<span class="type-pill ${lg ? 'lg' : ''}" style="background:${t.bg};color:${t.fg}">${t.ko}${suffix ? `<span>${suffix}</span>` : ''}</span>` : '';
+  };
+
+  function readStorage(k, fallback = '') {
+    try { return localStorage.getItem(k) ?? fallback; } catch (_) { return fallback; }
+  }
+  function writeStorage(k, v) {
+    try { if (v === '' || v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) {}
+  }
+  function loadIdSet(k) {
+    try { return new Set(JSON.parse(readStorage(k, '[]'))); } catch (_) { return new Set(); }
+  }
+  function saveIdSet(k, set) {
+    writeStorage(k, JSON.stringify(Array.from(set)));
+  }
+
+  // =========================================================================
+  // 2. APP STATE
+  // =========================================================================
+  const PAGE_SIZE = 30;
+  const state = {
+    catalog: [],
+    catalogMap: new Map(),
+    evolutions: {},
+    movesDict: {},
+    movesByPoke: {},
+    colorIndex: {},
+    filtered: [],
+    renderedCount: 0,
+    query: '',
+    genFilter: 0,
+    typeFilter: 'all',
+    sortBy: 'id-asc',
+    activeTab: 'dex',
+    collectionMode: 'caught',
+    caughtIds: loadIdSet(STORAGE_CAUGHT),
+    favIds: loadIdSet(STORAGE_FAV),
+    detailId: null,
+    moveCatFilter: '전체',
+    themePref: readStorage(STORAGE_THEME, 'auto'),
+    deferredInstallPrompt: null,
+    // Camera & AI Scanner
+    cameraStream: null,
+    facingMode: 'environment',
+    scanEngine: 'onnx',
+    geminiApiKey: readStorage(STORAGE_GEMINI, ''),
+    onnxSession: null,
+    onnxLoading: false,
+    cropImg: null,
+    cropFilenameHint: '',
+    cropZoom: 1.0,
+    cropPanX: 0,
+    cropPanY: 0,
+    cropDragging: false,
+    cropDragStartX: 0,
+    cropDragStartY: 0,
+    cropOriginPanX: 0,
+    cropOriginPanY: 0,
+  };
+
+  // DOM refs
+  const searchInput = document.getElementById('searchInput');
+  const clearSearchBtn = document.getElementById('clearSearchBtn');
+  const toggleFiltersBtn = document.getElementById('toggleFiltersBtn');
+  const activeFilterDot = document.getElementById('activeFilterDot');
+  const filterDrawer = document.getElementById('filterDrawer');
+  const genFilterList = document.getElementById('genFilterList');
+  const typeFilterList = document.getElementById('typeFilterList');
+  const resultCount = document.getElementById('resultCount');
+  const resetFilterBtn = document.getElementById('resetFilterBtn');
+  const sortSelect = document.getElementById('sortSelect');
+  const catalogLoader = document.getElementById('catalogLoader');
+  const pokedexGrid = document.getElementById('pokedexGrid');
+  const emptyState = document.getElementById('emptyState');
+  const loadMoreWrap = document.getElementById('loadMoreWrap');
+  const loadMoreBtn = document.getElementById('loadMoreBtn');
+
+  const detailModal = document.getElementById('detailModal');
+  const detailHeaderNum = document.getElementById('detailHeaderNum');
+  const detailBody = document.getElementById('detailBody');
+  const prevPokemonBtn = document.getElementById('prevPokemonBtn');
+  const nextPokemonBtn = document.getElementById('nextPokemonBtn');
+  const toggleCaughtBtn = document.getElementById('toggleCaughtBtn');
+  const toggleFavBtn = document.getElementById('toggleFavBtn');
+  const closeDetailBtn = document.getElementById('closeDetailBtn');
+
+  // Camera view refs
+  const engineOnnxBtn = document.getElementById('engineOnnxBtn');
+  const engineGeminiBtn = document.getElementById('engineGeminiBtn');
+  const engineOfflineBtn = document.getElementById('engineOfflineBtn');
+  const onnxStatusBox = document.getElementById('onnxStatusBox');
+  const onnxStatusText = document.getElementById('onnxStatusText');
+  const onnxProgressTrack = document.getElementById('onnxProgressTrack');
+  const onnxProgressFill = document.getElementById('onnxProgressFill');
+  const preloadOnnxBtn = document.getElementById('preloadOnnxBtn');
+  const geminiQuickBox = document.getElementById('geminiQuickBox');
+  const geminiKeyInputCam = document.getElementById('geminiKeyInputCam');
+  const geminiKeyStatusCam = document.getElementById('geminiKeyStatusCam');
+  const tabUploadBtn = document.getElementById('tabUploadBtn');
+  const tabCameraBtn = document.getElementById('tabCameraBtn');
+  const uploadPane = document.getElementById('uploadPane');
+  const cameraPane = document.getElementById('cameraPane');
+  const cameraVideo = document.getElementById('cameraVideo');
+  const cameraStatus = document.getElementById('cameraStatus');
+  const viewfinderGuides = document.getElementById('viewfinderGuides');
+  const captureBtn = document.getElementById('captureBtn');
+  const switchCameraBtn = document.getElementById('switchCameraBtn');
+  const stopCameraBtn = document.getElementById('stopCameraBtn');
+  const photoFileInput = document.getElementById('photoFileInput');
+  const albumOnlyInput = document.getElementById('albumOnlyInput');
+  const dropZone = document.getElementById('dropZone');
+  const scanGenSelect = document.getElementById('scanGenSelect');
+  const scanResultSection = document.getElementById('scanResultSection');
+  const cropStage = document.getElementById('cropStage');
+  const cropCanvas = document.getElementById('cropCanvas');
+  const cropZoomSlider = document.getElementById('cropZoomSlider');
+  const cropZoomVal = document.getElementById('cropZoomVal');
+  const cropResetBtn = document.getElementById('cropResetBtn');
+  const rescanCropBtn = document.getElementById('rescanCropBtn');
+  const scanLaser = document.getElementById('scanLaser');
+  const laserText = document.getElementById('laserText');
+  const scanMethodBadge = document.getElementById('scanMethodBadge');
+  const extractedSwatches = document.getElementById('extractedSwatches');
+  const scanMatchList = document.getElementById('scanMatchList');
+  const sampleGrid = document.getElementById('sampleGrid');
+
+  // Collection & Settings refs
+  const caughtCountNum = document.getElementById('caughtCountNum');
+  const caughtPctNum = document.getElementById('caughtPctNum');
+  const caughtProgressFill = document.getElementById('caughtProgressFill');
+  const favCountNum = document.getElementById('favCountNum');
+  const colCaughtTab = document.getElementById('colCaughtTab');
+  const colFavTab = document.getElementById('colFavTab');
+  const collectionGrid = document.getElementById('collectionGrid');
+  const collectionEmpty = document.getElementById('collectionEmpty');
+  const collectionEmptyTitle = document.getElementById('collectionEmptyTitle');
+
+  const iosInstallBanner = document.getElementById('iosInstallBanner');
+  const installStatusBadge = document.getElementById('installStatusBadge');
+  const pwaNativeInstallBtn = document.getElementById('pwaNativeInstallBtn');
+  const cacheAllSpritesBtn = document.getElementById('cacheAllSpritesBtn');
+  const spriteCacheStatus = document.getElementById('spriteCacheStatus');
+  const spriteCacheTrack = document.getElementById('spriteCacheTrack');
+  const spriteCacheFill = document.getElementById('spriteCacheFill');
+  const aiCacheInfo = document.getElementById('aiCacheInfo');
+  const geminiKeyInputSet = document.getElementById('geminiKeyInputSet');
+  const geminiKeyStatusSet = document.getElementById('geminiKeyStatusSet');
+
+  // =========================================================================
+  // 3. THEME & NAVIGATION
+  // =========================================================================
+  function applyTheme(pref) {
+    state.themePref = pref;
+    writeStorage(STORAGE_THEME, pref);
+    const dark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    document.getElementById('themeAutoBtn').classList.toggle('active', pref === 'auto');
+    document.getElementById('themeLightBtn').classList.toggle('active', pref === 'light');
+    document.getElementById('themeDarkBtn').classList.toggle('active', pref === 'dark');
+  }
+
+  function switchTab(tab) {
+    if (state.activeTab === 'camera' && tab !== 'camera') {
+      stopCamera();
+    }
+    state.activeTab = tab;
+    document.querySelectorAll('.app-view').forEach(v => v.classList.toggle('active', v.id === `view-${tab}`));
+    document.querySelectorAll('.ios-tabbar .tab-item').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    if (tab === 'collection') renderCollection();
+    if (tab === 'settings') refreshSettingsStatus();
+  }
+
+  // =========================================================================
+  // 4. POKÉDEX FILTERS & GRID
+  // =========================================================================
+  function renderFilters() {
+    genFilterList.innerHTML = GENERATIONS.map(g =>
+      `<button type="button" data-gen="${g.id}" class="chip ${state.genFilter === g.id ? 'active' : ''}">${g.label}</button>`
+    ).join('');
+    genFilterList.querySelectorAll('button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.genFilter = Number(btn.dataset.gen);
+        renderFilters(); applyFilters();
+      });
+    });
+
+    const typeItems = [{ key: 'all', label: '전체' }, ...TYPE_KEYS.map(k => ({ key: k, label: TYPES[k].ko }))];
+    typeFilterList.innerHTML = typeItems.map(item => {
+      const active = state.typeFilter === item.key;
+      const style = active && item.key !== 'all'
+        ? `background:${TYPES[item.key].bg};color:${TYPES[item.key].fg};border-color:transparent;` : '';
+      return `<button type="button" data-type="${item.key}" style="${style}" class="chip ${active ? 'active' : ''}">${item.label}</button>`;
+    }).join('');
+    typeFilterList.querySelectorAll('button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.typeFilter = btn.dataset.type;
+        renderFilters(); applyFilters();
+      });
+    });
+  }
+
+  function matchesQuery(p, raw) {
+    const q = raw.trim().toLowerCase().replace(/^#|no\.\s*/i, '');
+    if (!q) return true;
+    const idStr = String(p.id);
+    if (idStr === q || idStr.padStart(4, '0').includes(q)) return true;
+    if (p.nameKo.includes(q)) return true;
+    if (p._chosung.includes(q)) return true;
+    if (p.nameEn.toLowerCase().includes(q)) return true;
+    if (p.nameJa.includes(q)) return true;
+    if (p.genus.includes(q)) return true;
+    if (p.types.some(t => TYPES[t].ko.includes(q) || t.includes(q))) return true;
+    return false;
+  }
+
+  function createCardHTML(p) {
+    const caught = state.caughtIds.has(p.id);
+    const fav = state.favIds.has(p.id);
+    return `
+      <button type="button" class="poke-card" data-id="${p.id}">
+        <div class="card-art-wrap">
+          <div class="card-badges">
+            <span class="card-status-icons">${caught ? '🔴' : ''}${fav ? '❤️' : ''}</span>
+            <span class="card-gen-tag">${p.gen}세대</span>
+          </div>
+          <img src="${spriteUrl(p.id)}" alt="${p.nameKo}" loading="lazy" decoding="async" />
+        </div>
+        <div class="card-info">
+          <span class="card-num">${formatNo(p.id)}</span>
+          <span class="card-name">${p.nameKo}</span>
+          <span class="card-name-en">${p.nameEn}</span>
+          <div class="type-row">${p.types.map(t => typePillHTML(t)).join('')}</div>
+        </div>
+      </button>
+    `;
+  }
+
+  function applyFilters() {
+    const list = state.catalog.filter(p => {
+      if (state.genFilter > 0 && p.gen !== state.genFilter) return false;
+      if (state.typeFilter !== 'all' && !p.types.includes(state.typeFilter)) return false;
+      return matchesQuery(p, state.query);
+    });
+
+    switch (state.sortBy) {
+      case 'id-desc': list.sort((a, b) => b.id - a.id); break;
+      case 'name-asc': list.sort((a, b) => a.nameKo.localeCompare(b.nameKo, 'ko')); break;
+      case 'total-desc': list.sort((a, b) => b.total - a.total || a.id - b.id); break;
+      case 'height-desc': list.sort((a, b) => b.height - a.height || a.id - b.id); break;
+      case 'weight-desc': list.sort((a, b) => b.weight - a.weight || a.id - b.id); break;
+      default: list.sort((a, b) => a.id - b.id); break;
+    }
+
+    state.filtered = list;
+    state.renderedCount = 0;
+    resultCount.textContent = list.length.toLocaleString('ko-KR');
+
+    const hasFilter = Boolean(state.query.trim()) || state.genFilter !== 0 || state.typeFilter !== 'all';
+    resetFilterBtn.classList.toggle('hidden', !hasFilter);
+    activeFilterDot.classList.toggle('hidden', state.genFilter === 0 && state.typeFilter === 'all');
+
+    pokedexGrid.innerHTML = '';
+    emptyState.classList.toggle('hidden', list.length > 0);
+    if (list.length > 0) appendNextBatch();
+    else loadMoreWrap.classList.add('hidden');
+  }
+
+  function appendNextBatch() {
+    const start = state.renderedCount;
+    const end = Math.min(state.filtered.length, start + PAGE_SIZE);
+    if (start >= end) { loadMoreWrap.classList.add('hidden'); return; }
+    const frag = document.createElement('div');
+    frag.innerHTML = state.filtered.slice(start, end).map(createCardHTML).join('');
+    while (frag.firstElementChild) {
+      const card = frag.firstElementChild;
+      card.addEventListener('click', () => openDetail(Number(card.dataset.id)));
+      pokedexGrid.appendChild(card);
+    }
+    state.renderedCount = end;
+    const remaining = state.filtered.length - state.renderedCount;
+    if (remaining > 0) {
+      loadMoreWrap.classList.remove('hidden');
+      loadMoreBtn.textContent = `더 보기 (남은 ${remaining.toLocaleString('ko-KR')}마리)`;
+    } else {
+      loadMoreWrap.classList.add('hidden');
+    }
+  }
+
+  function resetAllFilters() {
+    state.query = ''; state.genFilter = 0; state.typeFilter = 'all'; state.sortBy = 'id-asc';
+    searchInput.value = ''; clearSearchBtn.classList.add('hidden'); sortSelect.value = 'id-asc';
+    renderFilters(); applyFilters();
+  }
+
+  // =========================================================================
+  // 5. DETAIL SHEET MODAL & COLLECTION TOGGLES
+  // =========================================================================
+  function updateDetailCollectionButtons(id) {
+    const caught = state.caughtIds.has(id);
+    const fav = state.favIds.has(id);
+    toggleCaughtBtn.textContent = caught ? '🔴 포획함' : '⚪ 미포획';
+    toggleCaughtBtn.classList.toggle('btn-primary', caught);
+    toggleCaughtBtn.classList.toggle('btn-outline', !caught);
+    toggleFavBtn.textContent = fav ? '❤️' : '🤍';
+  }
+
+  function renderEvoNode(id, currentId) {
+    const ep = state.catalogMap.get(id);
+    if (!ep) return '';
+    return `
+      <button type="button" class="evo-node ${id === currentId ? 'current' : ''}" data-evo-id="${ep.id}">
+        <img src="${spriteUrl(ep.id)}" alt="${ep.nameKo}" loading="lazy" />
+        <span class="evo-node-num">${formatNo(ep.id)}</span>
+        <span class="evo-node-name">${ep.nameKo}</span>
+        <div class="type-row" style="justify-content:center;">${ep.types.map(t => typePillHTML(t)).join('')}</div>
+      </button>
+    `;
+  }
+
+  function buildEvolutionHTML(p) {
+    const chain = state.evolutions[String(p.evoChainId)] || [];
+    if (chain.length <= 1) {
+      const note = p.isMythical ? '환상의 포켓몬 — 진화하지 않음'
+        : p.isLegendary ? '전설의 포켓몬 — 진화하지 않음'
+        : '진화하지 않는 단일 형태 포켓몬입니다.';
+      return `<div class="evo-stage-row">${renderEvoNode(p.id, p.id)}<span class="section-sub">${note}</span></div>`;
+    }
+    const byFrom = new Map();
+    let root = chain.find(n => !n.from) || chain[0];
+    for (const n of chain) {
+      if (n.from) {
+        if (!byFrom.has(n.from)) byFrom.set(n.from, []);
+        byFrom.get(n.from).push(n);
+      }
+    }
+    const stage1 = [root];
+    const stage2 = byFrom.get(root.id) || [];
+    const stage3 = [];
+    for (const s2 of stage2) for (const s3 of (byFrom.get(s2.id) || [])) stage3.push(s3);
+
+    if (stage2.length >= 3 && stage3.length === 0) {
+      return `
+        <div class="evo-tree">
+          <div class="evo-stage-row">${renderEvoNode(root.id, p.id)}</div>
+          <div class="evo-arrow"><span>▼ 조건에 따라 분기 진화</span></div>
+          <div class="evo-branch-col">
+            ${stage2.map(n => `<div style="display:flex;flex-direction:column;align-items:center;gap:4px;"><span class="evo-cond">${n.cond || '진화'}</span>${renderEvoNode(n.id, p.id)}</div>`).join('')}
+          </div>
+        </div>
+      `;
+    }
+    let html = `<div class="evo-stage-row">${stage1.map(n => renderEvoNode(n.id, p.id)).join('')}`;
+    if (stage2.length > 0) {
+      html += `<div class="evo-arrow"><span class="evo-cond">${stage2[0].cond || '진화'}</span><span>→</span></div>`;
+      html += `<div class="evo-branch-col">${stage2.map(n => renderEvoNode(n.id, p.id)).join('')}</div>`;
+    }
+    if (stage3.length > 0) {
+      html += `<div class="evo-arrow"><span class="evo-cond">${stage3[0].cond || '진화'}</span><span>→</span></div>`;
+      html += `<div class="evo-branch-col">${stage3.map(n => renderEvoNode(n.id, p.id)).join('')}</div>`;
+    }
+    return html + `</div>`;
+  }
+
+  function renderMovesList(id) {
+    const container = document.getElementById('movesListContainer');
+    const countEl = document.getElementById('movesCountLabel');
+    if (!container) return;
+    const pairs = state.movesByPoke[String(id)] || [];
+    const all = pairs.map(([mid, lvl]) => {
+      const d = state.movesDict[String(mid)];
+      return d ? { name: d[0], nameEn: d[1], type: d[2], category: d[3], power: d[4], acc: d[5], pp: d[6], desc: d[7] || '공식 습득 기술', learn: lvl > 0 ? `Lv. ${lvl}` : '기본' } : null;
+    }).filter(Boolean);
+    const filtered = state.moveCatFilter === '전체' ? all : all.filter(m => m.category === state.moveCatFilter);
+    if (countEl) countEl.textContent = `${filtered.length}개 기술`;
+    if (filtered.length === 0) {
+      container.innerHTML = `<p class="section-sub">선택한 분류에 해당하는 기술이 없습니다.</p>`;
+      return;
+    }
+    container.innerHTML = `<div class="moves-grid">${filtered.map(m => `
+      <div class="move-card">
+        <div class="move-top"><div><span class="move-name">${m.name}</span><span class="move-en">${m.nameEn}</span></div><span class="move-learn">${m.learn}</span></div>
+        <div class="move-meta">${typePillHTML(m.type)}<span class="cat-badge cat-${m.category}">${m.category}</span><span class="move-nums">위력 ${m.power ?? '—'} · 명중 ${m.acc ?? '필중'} · PP ${m.pp ?? '—'}</span></div>
+        <p class="move-desc">${m.desc}</p>
+      </div>
+    `).join('')}</div>`;
+  }
+
+  function openDetail(id) {
+    const p = state.catalogMap.get(id);
+    if (!p) return;
+    state.detailId = id;
+    state.moveCatFilter = '전체';
+
+    detailHeaderNum.textContent = `${formatNo(p.id)} ${p.nameKo}`;
+    prevPokemonBtn.disabled = id <= 1;
+    nextPokemonBtn.disabled = id >= state.catalog.length;
+    updateDetailCollectionButtons(id);
+
+    const matchups = getDefenseMatchups(p.types);
+    const genObj = GENERATIONS.find(g => g.id === p.gen);
+    const statSpecs = [
+      { label: 'HP', key: 'hp', color: '#22C55E' },
+      { label: '공격', key: 'atk', color: '#EF4444' },
+      { label: '방어', key: 'def', color: '#F59E0B' },
+      { label: '특수공격', key: 'spa', color: '#3B82F6' },
+      { label: '특수방어', key: 'spd', color: '#14B8A6' },
+      { label: '스피드', key: 'spe', color: '#EC4899' },
+    ];
+
+    detailBody.innerHTML = `
+      <div class="detail-hero">
+        <div class="hero-art-card">
+          <img id="detailHeroImg" data-pid="${p.id}" src="${spriteUrl(p.id)}" alt="${p.nameKo} 공식 일러스트" />
+        </div>
+        <div>
+          <div class="hero-badges">
+            <span class="meta-pill">${genObj ? genObj.label : p.gen + '세대'}</span>
+            <span class="meta-pill">${p.genus}</span>
+            ${p.isLegendary ? '<span class="meta-pill special">전설의 포켓몬</span>' : ''}
+            ${p.isMythical ? '<span class="meta-pill special">환상의 포켓몬</span>' : ''}
+          </div>
+          <div class="detail-name-row">
+            <h2 id="detailTitle" class="detail-name-ko">${p.nameKo}</h2>
+            <span class="detail-name-sub">${p.nameEn}${p.nameJa ? ' · ' + p.nameJa : ''}</span>
+          </div>
+          <div class="type-row" style="margin-top:8px;">${p.types.map(t => typePillHTML(t, true)).join('')}</div>
+          <p class="detail-desc">${p.description}</p>
+          <div class="spec-grid">
+            <div class="spec-box"><div class="spec-label">신장</div><div class="spec-val">${p.height.toFixed(1)} m</div></div>
+            <div class="spec-box"><div class="spec-label">체중</div><div class="spec-val">${p.weight.toFixed(1)} kg</div></div>
+            <div class="spec-box"><div class="spec-label">종족값</div><div class="spec-val">${p.total}</div></div>
+          </div>
+          <button id="ttsBtn" type="button" class="btn btn-sm btn-ghost">🗣️ 도감 설명 읽기</button>
+        </div>
+      </div>
+
+      <section class="detail-section">
+        <div class="section-head"><h3>속성 상성 및 특성</h3><span class="section-sub">방어 기준 배율</span></div>
+        <div class="matchup-grid">
+          <div class="matchup-card"><div class="matchup-title weak">약점 (2× / 4×)</div><div class="type-row">${matchups.weak.length ? matchups.weak.map(m => typePillHTML(m.type, false, ` ${m.mult}×`)).join('') : '<span class="section-sub">없음</span>'}</div></div>
+          <div class="matchup-card"><div class="matchup-title resist">반감 (0.5× / 0.25×)</div><div class="type-row">${matchups.resist.length ? matchups.resist.map(m => typePillHTML(m.type, false, ` ${m.mult}×`)).join('') : '<span class="section-sub">없음</span>'}</div></div>
+          <div class="matchup-card"><div class="matchup-title immune">효과 없음 (0×)</div><div class="type-row">${matchups.immune.length ? matchups.immune.map(m => typePillHTML(m.type, false, ' 0×')).join('') : '<span class="section-sub">없음</span>'}</div></div>
+        </div>
+        <div class="ability-list">
+          ${p.abilities.map(a => `<div class="ability-chip"><strong>${a.name}</strong>${a.hidden ? ' <span class="section-sub">(숨김)</span>' : ''}${a.desc ? `: <span class="section-sub">${a.desc}</span>` : ''}</div>`).join('')}
+        </div>
+      </section>
+
+      <section class="detail-section">
+        <div class="section-head"><h3>진화 정보</h3><span class="section-sub">탭하면 바로 이동</span></div>
+        ${buildEvolutionHTML(p)}
+      </section>
+
+      <section class="detail-section">
+        <div class="section-head"><h3>스킬 · 주요 습득 기술</h3><span id="movesCountLabel" class="section-sub"></span></div>
+        <div class="move-filters">
+          <div class="chip-scroll" id="moveCatChips">
+            <button type="button" data-cat="전체" class="chip active">전체</button>
+            <button type="button" data-cat="물리" class="chip">물리</button>
+            <button type="button" data-cat="특수" class="chip">특수</button>
+            <button type="button" data-cat="변화" class="chip">변화</button>
+          </div>
+        </div>
+        <div id="movesListContainer"></div>
+      </section>
+
+      <section class="detail-section">
+        <div class="section-head"><h3>종족값</h3><span class="section-sub">총합 ${p.total}</span></div>
+        <div class="stat-list">
+          ${statSpecs.map(st => {
+            const val = p.stats[st.key] || 0;
+            const pct = Math.min(100, Math.round((val / 200) * 100));
+            return `<div class="stat-row"><span class="stat-name">${st.label}</span><span class="stat-val">${val}</span><div class="stat-track"><div class="stat-bar" style="width:${pct}%;background:${st.color};"></div></div></div>`;
+          }).join('')}
+        </div>
+      </section>
+    `;
+
+    // Upgrade detail hero to official HD artwork when online
+    if (navigator.onLine) {
+      const heroImg = document.getElementById('detailHeroImg');
+      const pad4 = String(p.id).padStart(4, '0');
+      const hi = new Image();
+      hi.onload = () => { if (heroImg && heroImg.dataset.pid === String(p.id) && hi.naturalWidth > 200) heroImg.src = hi.src; };
+      hi.src = `https://pokemonkorea.co.kr/public-assets/home/data/data1_www/newdata/pokedex/full/${pad4}01.png`;
+    }
+
+    document.getElementById('ttsBtn').addEventListener('click', () => {
+      if (!('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(`${p.nameKo}. ${p.genus}. ${p.types.map(t => TYPES[t].ko).join(', ')} 타입. ${p.description}`);
+      u.lang = 'ko-KR';
+      window.speechSynthesis.speak(u);
+    });
+
+    detailBody.querySelectorAll('[data-evo-id]').forEach(b => b.addEventListener('click', () => openDetail(Number(b.dataset.evoId))));
+    detailBody.querySelectorAll('#moveCatChips button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.moveCatFilter = btn.dataset.cat;
+        detailBody.querySelectorAll('#moveCatChips button').forEach(b => b.classList.toggle('active', b === btn));
+        renderMovesList(p.id);
+      });
+    });
+
+    renderMovesList(p.id);
+    detailModal.classList.remove('hidden');
+    detailBody.scrollTop = 0;
+  }
+
+  function closeDetail() {
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    detailModal.classList.add('hidden');
+  }
+
+  // =========================================================================
+  // 6. MY COLLECTION (포획 · 즐겨찾기)
+  // =========================================================================
+  function renderCollection() {
+    const caughtN = state.caughtIds.size;
+    const favN = state.favIds.size;
+    const pct = state.catalog.length ? ((caughtN / state.catalog.length) * 100).toFixed(1) : '0.0';
+    caughtCountNum.textContent = caughtN.toLocaleString('ko-KR');
+    caughtPctNum.textContent = `${pct}%`;
+    caughtProgressFill.style.width = `${Math.min(100, Number(pct))}%`;
+    favCountNum.textContent = favN.toLocaleString('ko-KR');
+
+    const ids = Array.from(state.collectionMode === 'caught' ? state.caughtIds : state.favIds).sort((a, b) => a - b);
+    const items = ids.map(id => state.catalogMap.get(id)).filter(Boolean);
+    collectionGrid.innerHTML = items.map(createCardHTML).join('');
+    collectionGrid.querySelectorAll('.poke-card').forEach(card => {
+      card.addEventListener('click', () => openDetail(Number(card.dataset.id)));
+    });
+    collectionEmpty.classList.toggle('hidden', items.length > 0);
+    collectionEmptyTitle.textContent = state.collectionMode === 'caught'
+      ? '아직 포획 기록이 없습니다' : '즐겨찾기한 포켓몬이 없습니다';
+  }
+
+  // =========================================================================
+  // 7. INTERACTIVE CROPPER + 3-TIER AI PHOTO RECOGNITION
+  // =========================================================================
+  function clampCropPan() {
+    if (!state.cropImg) return;
+    const iw = state.cropImg.naturalWidth || state.cropImg.width;
+    const ih = state.cropImg.naturalHeight || state.cropImg.height;
+    const S = 240, baseScale = Math.min(S / iw, S / ih);
+    const maxX = Math.max(0, (iw * baseScale * state.cropZoom - S) / 2) + 40;
+    const maxY = Math.max(0, (ih * baseScale * state.cropZoom - S) / 2) + 40;
+    state.cropPanX = Math.max(-maxX, Math.min(maxX, state.cropPanX));
+    state.cropPanY = Math.max(-maxY, Math.min(maxY, state.cropPanY));
+  }
+
+  function drawCropCanvas(target = cropCanvas, outSize = 240, fillWhite = false) {
+    if (!state.cropImg) return;
+    target.width = outSize; target.height = outSize;
+    const ctx = target.getContext('2d', { willReadFrequently: true });
+    ctx.clearRect(0, 0, outSize, outSize);
+    if (fillWhite) { ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, outSize, outSize); }
+    const iw = state.cropImg.naturalWidth || state.cropImg.width;
+    const ih = state.cropImg.naturalHeight || state.cropImg.height;
+    const ratio = outSize / 240;
+    const baseScale = Math.min(outSize / iw, outSize / ih);
+    const dw = iw * baseScale * state.cropZoom, dh = ih * baseScale * state.cropZoom;
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(state.cropImg, (outSize - dw) / 2 + state.cropPanX * ratio, (outSize - dh) / 2 + state.cropPanY * ratio, dw, dh);
+  }
+
+  function setCropImage(img, hint = '') {
+    state.cropImg = img; state.cropFilenameHint = hint;
+    state.cropZoom = 1.0; state.cropPanX = 0; state.cropPanY = 0;
+    cropZoomSlider.value = '1.0'; cropZoomVal.textContent = '1.0×';
+    drawCropCanvas(cropCanvas, 240, false);
+  }
+
+  // IndexedDB ONNX Model Cache
+  function idbOp(mode, fn) {
+    return new Promise((resolve) => {
+      try {
+        const req = indexedDB.open('pokedex_ios_ai_v1', 1);
+        req.onupgradeneeded = () => { req.result.createObjectStore('models'); };
+        req.onerror = () => resolve(null);
+        req.onsuccess = () => {
+          try {
+            const tx = req.result.transaction('models', mode);
+            fn(tx.objectStore('models'), resolve, tx);
+          } catch (_) { resolve(null); }
+        };
+      } catch (_) { resolve(null); }
+    });
+  }
+  const idbGetModel = (k) => idbOp('readonly', (s, res) => { const g = s.get(k); g.onsuccess = () => res(g.result || null); g.onerror = () => res(null); });
+  const idbPutModel = (k, v) => idbOp('readwrite', (s, res, tx) => { s.put(v, k); tx.oncomplete = () => res(true); tx.onerror = () => res(false); });
+  const idbDelModel = (k) => idbOp('readwrite', (s, res, tx) => { s.delete(k); tx.oncomplete = () => res(true); tx.onerror = () => res(false); });
+
+  function loadOrtScript() {
+    if (window.ort) return Promise.resolve(window.ort);
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = ORT_CDN_BASE + 'ort.wasm.min.js';
+      s.async = true;
+      s.onload = () => (window.ort ? resolve(window.ort) : reject(new Error('ORT init error')));
+      s.onerror = () => reject(new Error('CDN_BLOCKED'));
+      document.head.appendChild(s);
+    });
+  }
+
+  async function fetchModelWithProgress(url, onProgress) {
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const total = Number(resp.headers.get('content-length')) || 32412951;
+    if (!resp.body || !resp.body.getReader) {
+      const buf = await resp.arrayBuffer(); onProgress(100, buf.byteLength, total);
+      return new Uint8Array(buf);
+    }
+    const reader = resp.body.getReader();
+    const chunks = [];
+    let rec = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value); rec += value.length;
+      onProgress(Math.min(99, Math.round((rec / total) * 100)), rec, total);
+    }
+    const out = new Uint8Array(rec);
+    let off = 0;
+    for (const c of chunks) { out.set(c, off); off += c.length; }
+    onProgress(100, rec, total);
+    return out;
+  }
+
+  async function ensureOnnxSession() {
+    if (state.onnxSession) return state.onnxSession;
+    if (state.onnxLoading) {
+      while (state.onnxLoading) await new Promise(r => setTimeout(r, 120));
+      return state.onnxSession;
+    }
+    state.onnxLoading = true;
+    onnxProgressTrack.classList.remove('hidden');
+    onnxProgressFill.style.width = '10%';
+    preloadOnnxBtn.disabled = true;
+
+    try {
+      onnxStatusText.textContent = '1/3 AI 엔진(ONNX Runtime) 불러오는 중...';
+      const ort = await loadOrtScript();
+      ort.env.wasm.wasmPaths = ORT_CDN_BASE;
+      ort.env.wasm.numThreads = 1;
+      ort.env.wasm.proxy = false;
+
+      onnxProgressFill.style.width = '20%';
+      let bytes = await idbGetModel(ONNX_CACHE_KEY);
+      if (!bytes) {
+        onnxStatusText.textContent = '2/3 1,025종 딥러닝 AI 다운로드 중 (최초 1회 약 31MB)...';
+        bytes = await fetchModelWithProgress(ONNX_MODEL_URL, (pct, rec, tot) => {
+          onnxProgressFill.style.width = `${20 + Math.round(pct * 0.68)}%`;
+          onnxStatusText.textContent = `2/3 1,025종 AI 다운로드 중... ${pct}% (${(rec / 1048576).toFixed(1)}/${(tot / 1048576).toFixed(1)} MB)`;
+        });
+        await idbPutModel(ONNX_CACHE_KEY, bytes);
+      } else {
+        onnxProgressFill.style.width = '88%';
+      }
+
+      onnxStatusText.textContent = '3/3 AI 신경망 초기화 중...';
+      const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      state.onnxSession = await ort.InferenceSession.create(u8, { executionProviders: ['wasm'] });
+      onnxProgressFill.style.width = '100%';
+      onnxStatusText.textContent = '✅ 1,025종 딥러닝 AI 준비 완료 (기기 저장됨 · 무료)';
+      preloadOnnxBtn.classList.add('hidden');
+      setTimeout(() => onnxProgressTrack.classList.add('hidden'), 500);
+      refreshSettingsStatus();
+      return state.onnxSession;
+    } catch (_) {
+      onnxProgressTrack.classList.add('hidden');
+      preloadOnnxBtn.disabled = false;
+      onnxStatusText.textContent = '⚠️ 오프라인 상태이므로 오프라인 색상 분석으로 자동 전환됩니다. Wi-Fi 연결 시 딥러닝 AI를 미리 내려받을 수 있습니다.';
+      return null;
+    } finally {
+      state.onnxLoading = false;
+    }
+  }
+
+  function canvasToOnnxTensor(srcCanvas, flipH = false) {
+    const tmp = document.createElement('canvas');
+    tmp.width = 224; tmp.height = 224;
+    const ctx = tmp.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, 224, 224);
+    ctx.save();
+    if (flipH) { ctx.translate(224, 0); ctx.scale(-1, 1); }
+    ctx.drawImage(srcCanvas, 0, 0, 224, 224);
+    ctx.restore();
+    const data = ctx.getImageData(0, 0, 224, 224).data;
+    const f32 = new Float32Array(3 * 224 * 224);
+    const mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225], plane = 224 * 224;
+    for (let i = 0; i < plane; i++) {
+      f32[i]             = (data[i * 4]     / 255 - mean[0]) / std[0];
+      f32[plane + i]     = (data[i * 4 + 1] / 255 - mean[1]) / std[1];
+      f32[2 * plane + i] = (data[i * 4 + 2] / 255 - mean[2]) / std[2];
+    }
+    return new window.ort.Tensor('float32', f32, [1, 3, 224, 224]);
+  }
+
+  async function runOnnxRecognition(croppedCanvas, genFilter) {
+    const session = await ensureOnnxSession();
+    if (!session) return null;
+    const inName = session.inputNames[0], outName = session.outputNames[0];
+    const l1 = (await session.run({ [inName]: canvasToOnnxTensor(croppedCanvas, false) }))[outName].data;
+    const l2 = (await session.run({ [inName]: canvasToOnnxTensor(croppedCanvas, true) }))[outName].data;
+
+    const avg = new Float32Array(l1.length);
+    let maxL = -Infinity;
+    for (let i = 0; i < l1.length; i++) {
+      const p = state.catalogMap.get(i + 1);
+      if (genFilter > 0 && (!p || p.gen !== genFilter)) avg[i] = -1e9;
+      else { avg[i] = (l1[i] + l2[i]) * 0.5; if (avg[i] > maxL) maxL = avg[i]; }
+    }
+    let sum = 0;
+    const probs = new Float32Array(avg.length);
+    for (let i = 0; i < avg.length; i++) {
+      if (avg[i] < -1e8) continue;
+      const e = Math.exp(avg[i] - maxL); probs[i] = e; sum += e;
+    }
+    const ranked = [];
+    for (let i = 0; i < probs.length; i++) {
+      if (probs[i] <= 0) continue;
+      const p = state.catalogMap.get(i + 1);
+      if (p) ranked.push({ id: p.id, nameKo: p.nameKo, types: p.types, score: probs[i] / (sum || 1), reason: '' });
+    }
+    ranked.sort((a, b) => b.score - a.score);
+    return { matches: ranked.slice(0, 6), badge: '🧠 1,025종 딥러닝 AI (DenseNet121)' };
+  }
+
+  async function runGeminiRecognition(genFilter) {
+    const apiKey = state.geminiApiKey.trim();
+    if (!apiKey) throw new Error('NO_KEY');
+    const sendCanvas = document.createElement('canvas');
+    drawCropCanvas(sendCanvas, 512, true);
+    const b64 = sendCanvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+    const genHint = genFilter > 0 ? ` Prefer Generation ${genFilter} if ambiguous.` : '';
+    const prompt = `Identify the Pokémon shown in this image (plush toy, figurine, trading card, anime screenshot, drawing, or artwork). Return ONLY valid JSON with no markdown:
+{"matches":[{"id":25,"confidence":0.98,"reason":"노란 몸체와 번개 모양 꼬리 특징"}]}
+Top 3 most likely Pokémon ranked by confidence (0.0-1.0). "id" MUST be official National Pokédex integer 1..1025. "reason" MUST be a short 1-sentence Korean visual explanation.${genHint}`;
+
+    let lastErr = null;
+    for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+      try {
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }],
+            generationConfig: { temperature: 0.1, responseMimeType: 'application/json' },
+          }),
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const json = await resp.json();
+        const text = (json.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+        const parsed = JSON.parse(text.replace(/```json|```/g, '').trim());
+        const matches = (parsed.matches || []).map(m => {
+          const p = state.catalogMap.get(Number(m.id));
+          return p ? { id: p.id, nameKo: p.nameKo, types: p.types, score: Math.max(0.01, Math.min(0.99, Number(m.confidence) || 0.8)), reason: String(m.reason || '') } : null;
+        }).filter(Boolean);
+        if (matches.length > 0) return { matches, badge: `✨ Gemini Vision (${model})` };
+      } catch (e) { lastErr = e; }
+    }
+    throw lastErr || new Error('Gemini 호출 실패');
+  }
+
+  // Offline Fallback Engine (Border Flood-Fill + Lab/HSV)
+  function rgbToHsv(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+    let h = 0;
+    if (d !== 0) {
+      if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+      else if (max === g) h = ((b - r) / d + 2) / 6;
+      else h = ((r - g) / d + 4) / 6;
+    }
+    return [h, max === 0 ? 0 : d / max, max];
+  }
+  const rgbToHex = (r, g, b) => '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+
+  function colorDistance(a, b) {
+    const dr = a[0] - b[0], dg = a[1] - b[1], db = a[2] - b[2], rm = (a[0] + b[0]) / 2;
+    const rgbD = Math.sqrt((2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db) / 765;
+    const [h1, s1, v1] = rgbToHsv(a[0], a[1], a[2]), [h2, s2, v2] = rgbToHsv(b[0], b[1], b[2]);
+    let dh = Math.abs(h1 - h2) * 360; if (dh > 180) dh = 360 - dh;
+    const hsvD = (dh / 180) * 0.65 * Math.min(s1, s2) + Math.abs(s1 - s2) * 0.25 + Math.abs(v1 - v2) * 0.25;
+    return rgbD * 0.55 + hsvD * 0.45;
+  }
+
+  function histSimilarity(h1, h2) {
+    if (!h1 || !h2 || h1.length !== h2.length) return 0;
+    let inter = 0, dot = 0, n1 = 0, n2 = 0;
+    for (let i = 0; i < h1.length; i++) { inter += Math.min(h1[i], h2[i]); dot += h1[i] * h2[i]; n1 += h1[i] * h1[i]; n2 += h2[i] * h2[i]; }
+    return inter * 0.55 + ((n1 > 0 && n2 > 0) ? dot / (Math.sqrt(n1) * Math.sqrt(n2)) : 0) * 0.45;
+  }
+
+  function spatialGridSimilarity(g1, g2) {
+    if (!g1 || !g2 || g1.length !== 16 || g2.length !== 16) return null;
+    const evalOri = (flip) => {
+      let tw = 0, te = 0;
+      for (let gy = 0; gy < 4; gy++) for (let gx = 0; gx < 4; gx++) {
+        const c1 = g1[gy * 4 + gx], c2 = g2[gy * 4 + (flip ? 3 - gx : gx)];
+        const cov1 = c1[3] || 0, cov2 = c2[3] || 0, w = 0.25 + Math.max(cov1, cov2);
+        let e = Math.abs(cov1 - cov2) * 0.55;
+        if (cov1 > 0.05 && cov2 > 0.05) e += colorDistance(c1, c2) * 0.85;
+        te += e * w; tw += w;
+      }
+      return Math.exp(-(tw > 0 ? te / tw : 1) * 2.7);
+    };
+    return Math.max(evalOri(false), evalOri(true));
+  }
+
+  function runOfflineRecognition(croppedCanvas, genFilter, filenameHint) {
+    const canvas = document.getElementById('visionCanvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const S = 96;
+    canvas.width = S; canvas.height = S;
+    ctx.clearRect(0, 0, S, S); ctx.drawImage(croppedCanvas, 0, 0, S, S);
+    const data = ctx.getImageData(0, 0, S, S).data;
+
+    let trans = 0;
+    for (let i = 3; i < data.length; i += 4) if (data[i] < 140) trans++;
+    const hasAlphaBg = trans > S * S * 0.12;
+
+    const bgMask = new Uint8Array(S * S);
+    if (!hasAlphaBg) {
+      const q = [];
+      for (let x = 0; x < S; x++) { q.push(x, (S - 1) * S + x); bgMask[x] = 1; bgMask[(S - 1) * S + x] = 1; }
+      for (let y = 1; y < S - 1; y++) { q.push(y * S, y * S + S - 1); bgMask[y * S] = 1; bgMask[y * S + S - 1] = 1; }
+      let head = 0;
+      while (head < q.length) {
+        const idx = q[head++], cx = idx % S, cy = (idx / S) | 0, p4 = idx * 4;
+        for (const d of [1, -1, S, -S]) {
+          const ni = idx + d;
+          if (ni < 0 || ni >= S * S || bgMask[ni]) continue;
+          const nx = ni % S, ny = (ni / S) | 0;
+          if (Math.abs(nx - cx) + Math.abs(ny - cy) !== 1) continue;
+          if (Math.hypot((nx - S / 2) / (S / 2), (ny - S / 2) / (S / 2)) < 0.30) continue;
+          const np4 = ni * 4;
+          if (Math.hypot(data[np4] - data[p4], data[np4 + 1] - data[p4 + 1], data[np4 + 2] - data[p4 + 2]) < 36) {
+            bgMask[ni] = 1; q.push(ni);
+          }
+        }
+      }
+    }
+
+    const buckets = new Map(), hist = new Array(15).fill(0);
+    let minX = S, minY = S, maxX = 0, maxY = 0;
+    for (let y = 2; y < S - 2; y++) for (let x = 2; x < S - 2; x++) {
+      const idx = y * S + x, i = idx * 4;
+      if (data[i + 3] < 140 || bgMask[idx]) continue;
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const dx = (x - S / 2) / (S / 2), dy = (y - S / 2) / (S / 2);
+      const cw = hasAlphaBg ? Math.max(0.3, 1.35 - Math.hypot(dx, dy)) : Math.exp(-1.5 * (dx * dx + dy * dy));
+      if (x < minX) minX = x; if (y < minY) minY = y; if (x > maxX) maxX = x; if (y > maxY) maxY = y;
+      const [h, s, v] = rgbToHsv(r, g, b);
+      const w = (v < 0.14 && s < 0.35) ? 0.26 * cw : (0.75 + s * 0.8) * cw;
+      if (s < 0.16 || v < 0.14) hist[v < 0.28 ? 12 : v < 0.76 ? 13 : 14] += w;
+      else hist[Math.floor(h * 12) % 12] += w;
+      const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
+      const ent = buckets.get(key);
+      if (ent) { ent.w += w; ent.r += r * w; ent.g += g * w; ent.b += b * w; }
+      else buckets.set(key, { w, r: r * w, g: g * w, b: b * w });
+    }
+    const hsum = hist.reduce((a, b) => a + b, 0) || 1;
+    const normHist = hist.map(v => v / hsum);
+    const merged = [];
+    for (const item of Array.from(buckets.values()).sort((a, b) => b.w - a.w)) {
+      const rgb = [item.r / item.w, item.g / item.w, item.b / item.w];
+      const close = merged.find(m => Math.hypot(m.rgb[0] - rgb[0], m.rgb[1] - rgb[1], m.rgb[2] - rgb[2]) < 42);
+      if (close) { const t = close.w + item.w; close.rgb = close.rgb.map((v, k) => (v * close.w + rgb[k] * item.w) / t); close.w = t; }
+      else if (merged.length < 6) merged.push({ rgb, w: item.w });
+    }
+    const totW = merged.reduce((s, m) => s + m.w, 0) || 1;
+    const colors = merged.slice(0, 5).map(m => ({ rgb: m.rgb.map(Math.round), hex: rgbToHex(m.rgb[0], m.rgb[1], m.rgb[2]), w: m.w / totW }));
+
+    const bw = Math.max(1, maxX - minX + 1), bh = Math.max(1, maxY - minY + 1), grid = [];
+    for (let gy = 0; gy < 4; gy++) {
+      const y0 = minY + Math.floor(gy * bh / 4), y1 = minY + Math.max(Math.floor((gy + 1) * bh / 4), Math.floor(gy * bh / 4) + 1);
+      for (let gx = 0; gx < 4; gx++) {
+        const x0 = minX + Math.floor(gx * bw / 4), x1 = minX + Math.max(Math.floor((gx + 1) * bw / 4), Math.floor(gx * bw / 4) + 1);
+        let sr = 0, sg = 0, sb = 0, cnt = 0, tot = 0;
+        for (let yy = y0; yy < Math.min(S, y1); yy++) for (let xx = x0; xx < Math.min(S, x1); xx++) {
+          tot++; const idx = yy * S + xx; if (data[idx * 4 + 3] < 140 || bgMask[idx]) continue;
+          sr += data[idx * 4]; sg += data[idx * 4 + 1]; sb += data[idx * 4 + 2]; cnt++;
+        }
+        grid.push(cnt > 0 ? [Math.round(sr / cnt), Math.round(sg / cnt), Math.round(sb / cnt), cnt / Math.max(1, tot)] : [0, 0, 0, 0]);
+      }
+    }
+
+    const aspect = bw / bh, hint = (filenameHint || '').toLowerCase();
+    const results = [];
+    for (const p of state.catalog) {
+      if (genFilter > 0 && p.gen !== genFilter) continue;
+      const feat = state.colorIndex[String(p.id)];
+      if (!feat || !feat.colors?.length) continue;
+      const hSim = histSimilarity(normHist, feat.hist);
+      let r2i = 0, i2r = 0;
+      for (const rc of feat.colors) { let best = 1; for (const ec of colors) best = Math.min(best, colorDistance(rc.rgb, ec.rgb)); r2i += best * rc.w; }
+      for (const ec of colors) { let best = 1; for (const rc of feat.colors) best = Math.min(best, colorDistance(ec.rgb, rc.rgb)); i2r += best * ec.w; }
+      const pDist = colors.length ? colorDistance(feat.colors[0].rgb, colors[0].rgb) : 0.6;
+      const cSim = Math.exp(-(r2i * 0.42 + i2r * 0.33 + pDist * 0.25) * 3.0);
+      const gSim = spatialGridSimilarity(grid, feat.grid);
+      const aSim = Math.exp(-Math.abs(Math.log(Math.max(0.25, aspect) / Math.max(0.25, feat.aspect || 1))) * 1.4);
+      let score = (hasAlphaBg && gSim !== null) ? (gSim * 0.50 + hSim * 0.24 + cSim * 0.20 + aSim * 0.06) : (hSim * 0.45 + cSim * 0.38 + (gSim ?? 0.5) * 0.14 + aSim * 0.03);
+      score = Math.max(0.05, Math.min(0.99, score));
+      if (hint && (hint.includes(p.nameEn.toLowerCase()) || hint.includes(p.nameKo) || hint.includes(String(p.id).padStart(4, '0')))) score = Math.max(score, 0.94);
+      results.push({ id: p.id, nameKo: p.nameKo, types: p.types, score, reason: '' });
+    }
+    results.sort((a, b) => b.score - a.score);
+    return { matches: results.slice(0, 6), colors, badge: '⚡ 오프라인 배경 제거 색상 분석' };
+  }
+
+  function renderMatchResults(res, swatches) {
+    scanMethodBadge.textContent = res.badge;
+    extractedSwatches.innerHTML = swatches?.length
+      ? `<span>추출 색상:</span>` + swatches.map(c => `<span class="swatch-pill"><span class="swatch-dot" style="background:${c.hex}"></span><span>${Math.round(c.w * 100)}%</span></span>`).join('')
+      : '';
+    scanMatchList.innerHTML = res.matches.map((m, idx) => `
+      <button type="button" class="match-item ${idx === 0 ? 'top' : ''}" data-pick-id="${m.id}">
+        <img src="${spriteUrl(m.id)}" alt="${m.nameKo}" />
+        <div class="match-info">
+          <div class="match-row-top">
+            <span class="match-name">${idx === 0 ? '★ ' : ''}${m.nameKo} <span class="section-sub">${formatNo(m.id)}</span></span>
+            <span class="match-score">${Math.round(m.score * 100)}%</span>
+          </div>
+          <div class="type-row">${m.types.map(t => typePillHTML(t)).join('')}</div>
+          ${m.reason ? `<div class="match-reason">${m.reason}</div>` : ''}
+        </div>
+      </button>
+    `).join('');
+    scanMatchList.querySelectorAll('[data-pick-id]').forEach(btn => {
+      btn.addEventListener('click', () => openDetail(Number(btn.dataset.pickId)));
+    });
+  }
+
+  async function runRecognitionOnCurrentCrop() {
+    if (!state.cropImg) return;
+    scanResultSection.classList.remove('hidden');
+    scanLaser.classList.remove('hidden');
+    extractedSwatches.innerHTML = '';
+
+    const cropped = document.createElement('canvas');
+    drawCropCanvas(cropped, 240, false);
+    const genFilter = Number(scanGenSelect.value) || 0;
+
+    try {
+      if (state.scanEngine === 'gemini') {
+        if (!state.geminiApiKey.trim()) {
+          scanLaser.classList.add('hidden');
+          scanMethodBadge.textContent = 'API 키 필요';
+          scanMatchList.innerHTML = `<p class="section-sub">위 입력창에 Google AI Studio API 키를 저장하거나 <b>딥러닝 AI (추천)</b>을 선택해 주세요.</p>`;
+          return;
+        }
+        laserText.textContent = 'Gemini Vision 분석 중...';
+        scanMatchList.innerHTML = `<p class="section-sub">Gemini Vision AI가 사진을 정밀 판별하고 있습니다...</p>`;
+        const res = await runGeminiRecognition(genFilter);
+        scanLaser.classList.add('hidden');
+        renderMatchResults(res, null);
+        return;
+      }
+
+      if (state.scanEngine === 'onnx') {
+        laserText.textContent = state.onnxSession ? '딥러닝 AI 추론 중...' : '1,025종 AI 준비 중...';
+        scanMatchList.innerHTML = `<p class="section-sub">1,025종 DenseNet121 AI가 얼굴·형태·색상을 분석 중입니다...</p>`;
+        const res = await runOnnxRecognition(cropped, genFilter);
+        if (res) {
+          scanLaser.classList.add('hidden');
+          renderMatchResults(res, null);
+          return;
+        }
+      }
+
+      laserText.textContent = '오프라인 분석 중...';
+      const offRes = runOfflineRecognition(cropped, genFilter, state.cropFilenameHint);
+      setTimeout(() => { scanLaser.classList.add('hidden'); renderMatchResults(offRes, offRes.colors); }, 180);
+    } catch (err) {
+      scanLaser.classList.add('hidden');
+      scanMethodBadge.textContent = '오류';
+      scanMatchList.innerHTML = `<p class="section-sub">인식 오류 (${String(err.message || err).slice(0, 70)}). 다른 엔진으로 시도해 보세요.</p>`;
+    }
+  }
+
+  function loadPhotoAndScan(url, hint = '') {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      scanResultSection.classList.remove('hidden');
+      setCropImage(img, hint);
+      runRecognitionOnCurrentCrop();
+      scanResultSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+    img.src = url;
+  }
+
+  // Camera controls
+  async function startCamera() {
+    stopCamera();
+    cameraVideo.classList.add('hidden'); viewfinderGuides.classList.add('hidden');
+    cameraStatus.classList.remove('hidden'); captureBtn.disabled = true;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      cameraStatus.innerHTML = '이 환경에서는 실시간 카메라 연결이 지원되지 않습니다.<br/><b>사진 촬영 / 앨범 선택</b> 탭을 이용해 주세요.';
+      return;
+    }
+    cameraStatus.textContent = '카메라 연결 중...';
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: state.facingMode, width: { ideal: 720 }, height: { ideal: 960 } },
+        audio: false,
+      });
+      state.cameraStream = stream;
+      cameraVideo.srcObject = stream;
+      await cameraVideo.play();
+      cameraStatus.classList.add('hidden');
+      cameraVideo.classList.remove('hidden');
+      viewfinderGuides.classList.remove('hidden');
+      captureBtn.disabled = false;
+    } catch (_) {
+      cameraStatus.innerHTML = '카메라 권한이 거부되었거나 장치가 없습니다.<br/><b>사진 촬영 / 앨범 선택</b> 탭을 이용해 주세요.';
+    }
+  }
+
+  function stopCamera() {
+    if (state.cameraStream) { state.cameraStream.getTracks().forEach(t => t.stop()); state.cameraStream = null; }
+    cameraVideo.srcObject = null;
+  }
+
+  function setPhotoTab(mode) {
+    if (mode === 'upload') {
+      stopCamera();
+      tabUploadBtn.classList.add('active'); tabCameraBtn.classList.remove('active');
+      uploadPane.classList.remove('hidden'); cameraPane.classList.add('hidden');
+    } else {
+      tabCameraBtn.classList.add('active'); tabUploadBtn.classList.remove('active');
+      uploadPane.classList.add('hidden'); cameraPane.classList.remove('hidden');
+      startCamera();
+    }
+  }
+
+  function setScanEngine(eng) {
+    state.scanEngine = eng;
+    engineOnnxBtn.classList.toggle('active', eng === 'onnx');
+    engineGeminiBtn.classList.toggle('active', eng === 'gemini');
+    engineOfflineBtn.classList.toggle('active', eng === 'offline');
+    onnxStatusBox.classList.toggle('hidden', eng !== 'onnx');
+    geminiQuickBox.classList.toggle('hidden', eng !== 'gemini');
+    if (state.cropImg && !scanResultSection.classList.contains('hidden')) runRecognitionOnCurrentCrop();
+  }
+
+  function syncGeminiKeyUI() {
+    geminiKeyInputCam.value = state.geminiApiKey;
+    geminiKeyInputSet.value = state.geminiApiKey;
+    const msg = state.geminiApiKey ? '✅ API 키가 이 기기 브라우저에 저장되어 있습니다.' : 'API 키 미설정 (선택 입력)';
+    geminiKeyStatusCam.textContent = msg;
+    geminiKeyStatusSet.textContent = msg;
+  }
+
+  // =========================================================================
+  // 8. PWA INSTALL DETECTION, SERVICE WORKER & OFFLINE BATCH CACHING
+  // =========================================================================
+  function isStandalonePWA() {
+    return window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+  }
+
+  function isIOSDevice() {
+    return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  function setupInstallExperience() {
+    if (isStandalonePWA()) {
+      installStatusBadge.textContent = '✅ 홈 화면 앱(전체화면 PWA)으로 정상 실행 중입니다!';
+      iosInstallBanner.classList.add('hidden');
+    } else if (isIOSDevice()) {
+      installStatusBadge.textContent = '📱 iOS Safari 감지됨 — 아래 3단계로 홈 화면에 앱을 추가하세요.';
+      if (!readStorage(STORAGE_BANNER_DISMISSED)) {
+        iosInstallBanner.classList.remove('hidden');
+      }
+    } else {
+      installStatusBadge.textContent = '💻 현재 브라우저에서 실행 중 — 아이폰 Safari로 열면 홈 화면에 앱으로 설치할 수 있습니다.';
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      state.deferredInstallPrompt = e;
+      pwaNativeInstallBtn.classList.remove('hidden');
+    });
+
+    pwaNativeInstallBtn.addEventListener('click', async () => {
+      if (!state.deferredInstallPrompt) return;
+      state.deferredInstallPrompt.prompt();
+      await state.deferredInstallPrompt.userChoice;
+      state.deferredInstallPrompt = null;
+      pwaNativeInstallBtn.classList.add('hidden');
+    });
+
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  }
+
+  async function refreshSettingsStatus() {
+    const cachedModel = await idbGetModel(ONNX_CACHE_KEY);
+    aiCacheInfo.textContent = cachedModel
+      ? '✅ 1,025종 딥러닝 AI 모델(31MB)이 기기에 저장되어 있어 오프라인에서도 작동합니다.'
+      : '아직 AI 모델이 저장되지 않았습니다. Wi-Fi에서 미리 내려받으면 오프라인에서도 고속 인식합니다.';
+
+    if ('caches' in window) {
+      try {
+        const cache = await caches.open('pokedex-ios-sprites-v1');
+        const keys = await cache.keys();
+        spriteCacheStatus.textContent = `${keys.length.toLocaleString('ko-KR')} / 1,025장 오프라인 저장됨`;
+      } catch (_) {}
+    }
+  }
+
+  async function cacheAllSpritesForOffline() {
+    if (!('caches' in window)) {
+      spriteCacheStatus.textContent = '이 환경에서는 Cache API가 제한됩니다 (HTTPS에서 동작).';
+      return;
+    }
+    cacheAllSpritesBtn.disabled = true;
+    spriteCacheTrack.classList.remove('hidden');
+    const cache = await caches.open('pokedex-ios-sprites-v1');
+    const total = state.catalog.length || 1025;
+    let done = 0;
+    const batchSize = 20;
+    for (let i = 1; i <= total; i += batchSize) {
+      const batch = [];
+      for (let id = i; id < i + batchSize && id <= total; id++) {
+        const url = spriteUrl(id);
+        batch.push(cache.match(url).then(hit => hit ? null : fetch(url).then(r => r.ok ? cache.put(url, r) : null)).catch(() => null));
+      }
+      await Promise.all(batch);
+      done = Math.min(total, i + batchSize - 1);
+      spriteCacheFill.style.width = `${Math.round((done / total) * 100)}%`;
+      spriteCacheStatus.textContent = `${done.toLocaleString('ko-KR')} / ${total.toLocaleString('ko-KR')}장 저장 중...`;
+    }
+    spriteCacheStatus.textContent = `✅ 전체 ${total.toLocaleString('ko-KR')}장 오프라인 저장 완료!`;
+    cacheAllSpritesBtn.disabled = false;
+  }
+
+  // =========================================================================
+  // 9. EVENTS & BOOTSTRAP
+  // =========================================================================
+  document.querySelectorAll('.ios-tabbar .tab-item').forEach(btn => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+  document.getElementById('quickCameraBtn').addEventListener('click', () => switchTab('camera'));
+  document.getElementById('openInstallGuideBtn').addEventListener('click', () => switchTab('settings'));
+  document.getElementById('dismissBannerBtn').addEventListener('click', () => {
+    iosInstallBanner.classList.add('hidden');
+    writeStorage(STORAGE_BANNER_DISMISSED, '1');
+  });
+  document.getElementById('goDexFromColBtn').addEventListener('click', () => switchTab('dex'));
+
+  toggleFiltersBtn.addEventListener('click', () => {
+    const open = filterDrawer.classList.toggle('open');
+    toggleFiltersBtn.setAttribute('aria-expanded', String(open));
+  });
+
+  searchInput.addEventListener('input', () => {
+    state.query = searchInput.value;
+    clearSearchBtn.classList.toggle('hidden', !state.query);
+    applyFilters();
+  });
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && state.filtered.length > 0) openDetail(state.filtered[0].id);
+  });
+  clearSearchBtn.addEventListener('click', () => {
+    searchInput.value = ''; state.query = ''; clearSearchBtn.classList.add('hidden');
+    applyFilters(); searchInput.focus();
+  });
+  sortSelect.addEventListener('change', () => { state.sortBy = sortSelect.value; applyFilters(); });
+  document.getElementById('brandResetBtn').addEventListener('click', () => { resetAllFilters(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+  resetFilterBtn.addEventListener('click', resetAllFilters);
+  document.getElementById('emptyResetBtn').addEventListener('click', resetAllFilters);
+  loadMoreBtn.addEventListener('click', appendNextBatch);
+
+  document.getElementById('randomBtn').addEventListener('click', () => {
+    if (state.catalog.length) openDetail(state.catalog[Math.floor(Math.random() * state.catalog.length)].id);
+  });
+
+  prevPokemonBtn.addEventListener('click', () => { if (state.detailId > 1) openDetail(state.detailId - 1); });
+  nextPokemonBtn.addEventListener('click', () => { if (state.detailId < state.catalog.length) openDetail(state.detailId + 1); });
+  closeDetailBtn.addEventListener('click', closeDetail);
+  detailModal.addEventListener('click', (e) => { if (e.target === detailModal) closeDetail(); });
+
+  toggleCaughtBtn.addEventListener('click', () => {
+    if (!state.detailId) return;
+    if (state.caughtIds.has(state.detailId)) state.caughtIds.delete(state.detailId);
+    else state.caughtIds.add(state.detailId);
+    saveIdSet(STORAGE_CAUGHT, state.caughtIds);
+    updateDetailCollectionButtons(state.detailId);
+    applyFilters();
+    if (state.activeTab === 'collection') renderCollection();
+  });
+
+  toggleFavBtn.addEventListener('click', () => {
+    if (!state.detailId) return;
+    if (state.favIds.has(state.detailId)) state.favIds.delete(state.detailId);
+    else state.favIds.add(state.detailId);
+    saveIdSet(STORAGE_FAV, state.favIds);
+    updateDetailCollectionButtons(state.detailId);
+    applyFilters();
+    if (state.activeTab === 'collection') renderCollection();
+  });
+
+  colCaughtTab.addEventListener('click', () => {
+    state.collectionMode = 'caught';
+    colCaughtTab.classList.add('active'); colFavTab.classList.remove('active');
+    renderCollection();
+  });
+  colFavTab.addEventListener('click', () => {
+    state.collectionMode = 'fav';
+    colFavTab.classList.add('active'); colCaughtTab.classList.remove('active');
+    renderCollection();
+  });
+
+  // Camera & Cropper Events
+  engineOnnxBtn.addEventListener('click', () => setScanEngine('onnx'));
+  engineGeminiBtn.addEventListener('click', () => setScanEngine('gemini'));
+  engineOfflineBtn.addEventListener('click', () => setScanEngine('offline'));
+  preloadOnnxBtn.addEventListener('click', () => ensureOnnxSession());
+  document.getElementById('settingsPreloadAiBtn').addEventListener('click', () => { switchTab('camera'); ensureOnnxSession(); });
+  document.getElementById('settingsClearAiBtn').addEventListener('click', async () => {
+    await idbDelModel(ONNX_CACHE_KEY);
+    state.onnxSession = null;
+    preloadOnnxBtn.classList.remove('hidden');
+    preloadOnnxBtn.disabled = false;
+    onnxStatusText.textContent = 'AI 캐시가 삭제되었습니다. 다시 스캔하거나 미리 받기를 눌러 내려받을 수 있습니다.';
+    refreshSettingsStatus();
+  });
+  cacheAllSpritesBtn.addEventListener('click', cacheAllSpritesForOffline);
+
+  function saveGeminiKey(val) {
+    state.geminiApiKey = val.trim();
+    writeStorage(STORAGE_GEMINI, state.geminiApiKey);
+    syncGeminiKeyUI();
+  }
+  document.getElementById('saveGeminiKeyCamBtn').addEventListener('click', () => {
+    saveGeminiKey(geminiKeyInputCam.value);
+    if (state.cropImg && state.geminiApiKey) runRecognitionOnCurrentCrop();
+  });
+  document.getElementById('saveGeminiKeySetBtn').addEventListener('click', () => saveGeminiKey(geminiKeyInputSet.value));
+  document.getElementById('clearGeminiKeySetBtn').addEventListener('click', () => saveGeminiKey(''));
+
+  tabUploadBtn.addEventListener('click', () => setPhotoTab('upload'));
+  tabCameraBtn.addEventListener('click', () => setPhotoTab('camera'));
+  switchCameraBtn.addEventListener('click', () => { state.facingMode = state.facingMode === 'environment' ? 'user' : 'environment'; startCamera(); });
+  stopCameraBtn.addEventListener('click', () => setPhotoTab('upload'));
+  captureBtn.addEventListener('click', () => {
+    if (!cameraVideo.videoWidth) return;
+    const snap = document.createElement('canvas');
+    snap.width = cameraVideo.videoWidth; snap.height = cameraVideo.videoHeight;
+    snap.getContext('2d').drawImage(cameraVideo, 0, 0);
+    loadPhotoAndScan(snap.toDataURL('image/jpeg', 0.9), '');
+  });
+
+  function handleFile(file) {
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => loadPhotoAndScan(ev.target.result, file.name || '');
+    reader.readAsDataURL(file);
+  }
+  photoFileInput.addEventListener('change', (e) => { if (e.target.files?.[0]) { handleFile(e.target.files[0]); photoFileInput.value = ''; } });
+  albumOnlyInput.addEventListener('change', (e) => { if (e.target.files?.[0]) { handleFile(e.target.files[0]); albumOnlyInput.value = ''; } });
+  dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+  dropZone.addEventListener('drop', (e) => { e.preventDefault(); dropZone.classList.remove('dragover'); if (e.dataTransfer.files?.[0]) handleFile(e.dataTransfer.files[0]); });
+
+  document.addEventListener('paste', (e) => {
+    if (state.activeTab !== 'camera') return;
+    for (const item of (e.clipboardData?.items || [])) {
+      if (item.type?.startsWith('image/')) { const f = item.getAsFile(); if (f) { handleFile(f); e.preventDefault(); break; } }
+    }
+  });
+
+  cropStage.addEventListener('pointerdown', (e) => {
+    if (!state.cropImg) return;
+    state.cropDragging = true; state.cropDragStartX = e.clientX; state.cropDragStartY = e.clientY;
+    state.cropOriginPanX = state.cropPanX; state.cropOriginPanY = state.cropPanY;
+    cropStage.setPointerCapture(e.pointerId);
+  });
+  cropStage.addEventListener('pointermove', (e) => {
+    if (!state.cropDragging || !state.cropImg) return;
+    const scale = 240 / Math.max(1, cropStage.getBoundingClientRect().width);
+    state.cropPanX = state.cropOriginPanX + (e.clientX - state.cropDragStartX) * scale;
+    state.cropPanY = state.cropOriginPanY + (e.clientY - state.cropDragStartY) * scale;
+    clampCropPan(); drawCropCanvas(cropCanvas, 240, false);
+  });
+  cropStage.addEventListener('pointerup', () => { state.cropDragging = false; });
+  cropStage.addEventListener('pointercancel', () => { state.cropDragging = false; });
+  cropZoomSlider.addEventListener('input', () => {
+    state.cropZoom = Number(cropZoomSlider.value);
+    cropZoomVal.textContent = state.cropZoom.toFixed(1) + '×';
+    clampCropPan(); drawCropCanvas(cropCanvas, 240, false);
+  });
+  cropResetBtn.addEventListener('click', () => {
+    if (!state.cropImg) return;
+    state.cropZoom = 1.0; state.cropPanX = 0; state.cropPanY = 0;
+    cropZoomSlider.value = '1.0'; cropZoomVal.textContent = '1.0×';
+    drawCropCanvas(cropCanvas, 240, false);
+  });
+  rescanCropBtn.addEventListener('click', () => { if (state.cropImg) runRecognitionOnCurrentCrop(); });
+  scanGenSelect.addEventListener('change', () => { if (state.cropImg && !scanResultSection.classList.contains('hidden')) runRecognitionOnCurrentCrop(); });
+
+  document.getElementById('themeAutoBtn').addEventListener('click', () => applyTheme('auto'));
+  document.getElementById('themeLightBtn').addEventListener('click', () => applyTheme('light'));
+  document.getElementById('themeDarkBtn').addEventListener('click', () => applyTheme('dark'));
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !detailModal.classList.contains('hidden')) closeDetail();
+    else if (!detailModal.classList.contains('hidden')) {
+      if (e.key === 'ArrowLeft' && state.detailId > 1) openDetail(state.detailId - 1);
+      if (e.key === 'ArrowRight' && state.detailId < state.catalog.length) openDetail(state.detailId + 1);
+    }
+  });
+
+  window.addEventListener('scroll', () => {
+    if (state.activeTab !== 'dex' || state.renderedCount >= state.filtered.length) return;
+    if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 500) appendNextBatch();
+  }, { passive: true });
+
+  // Bootstrap
+  async function init() {
+    applyTheme(state.themePref);
+    syncGeminiKeyUI();
+    setupInstallExperience();
+
+    const params = new URLSearchParams(location.search);
+    const startTab = params.get('tab');
+    if (['dex', 'camera', 'collection', 'settings'].includes(startTab)) switchTab(startTab);
+
+    try {
+      const [cat, evos, moves, colorIdx] = await Promise.all([
+        fetch('./data/catalog.json').then(r => r.json()),
+        fetch('./data/evolutions.json').then(r => r.json()),
+        fetch('./data/moves.json').then(r => r.json()),
+        fetch('./data/color_index.json').then(r => r.json()),
+      ]);
+      state.catalog = cat.map(p => ({ ...p, _chosung: toChosung(p.nameKo) }));
+      state.catalogMap = new Map(state.catalog.map(p => [p.id, p]));
+      state.evolutions = evos;
+      state.movesDict = moves.dict || {};
+      state.movesByPoke = moves.byPokemon || {};
+      state.colorIndex = colorIdx;
+
+      catalogLoader.classList.add('hidden');
+      renderFilters();
+      applyFilters();
+
+      // Render official sample photo cards
+      const sampleIds = [25, 6, 1, 7, 94, 133, 448, 658];
+      sampleGrid.innerHTML = sampleIds.map(id => {
+        const p = state.catalogMap.get(id);
+        return p ? `<button type="button" class="sample-card" data-sample-id="${id}"><img src="${spriteUrl(id)}" alt="${p.nameKo}" loading="lazy" /><span>${p.nameKo}</span></button>` : '';
+      }).join('');
+      sampleGrid.querySelectorAll('[data-sample-id]').forEach(btn => {
+        btn.addEventListener('click', () => loadPhotoAndScan(spriteUrl(Number(btn.dataset.sampleId)), ''));
+      });
+
+      refreshSettingsStatus();
+    } catch (_) {
+      catalogLoader.innerHTML = `<p>도감 데이터를 불러오지 못했습니다. HTTPS 또는 로컬 웹 서버 환경에서 열어주세요.</p>`;
+    }
+  }
+
+  init();
+})();

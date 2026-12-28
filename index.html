@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>포켓몬 도감 — iOS PWA (1,025종 · AI 카메라)</title>
+  <meta name="description" content="1~9세대 1,025종 공식 포켓몬 도감 iOS 앱(PWA). AI 카메라 사진 검색, 초성 검색, 진화 정보, 한국어 스킬, 오프라인 지원." />
+
+  <!-- iOS Home Screen Web App & PWA Metadata -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="포켓몬 도감" />
+  <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0f1218" media="(prefers-color-scheme: dark)" />
+  <meta name="format-detection" content="telephone=no" />
+
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon-180.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="ios-app">
+    <!-- Dismissible iOS Safari "Add to Home Screen" Guide Banner -->
+    <div id="iosInstallBanner" class="ios-install-banner hidden" role="region" aria-label="iOS 앱 설치 안내">
+      <img src="./icons/apple-touch-icon-180.png" alt="" class="banner-icon" />
+      <div class="banner-copy">
+        <strong>아이폰 앱으로 설치하기</strong>
+        <span>Safari 하단 <b>공유(↑)</b> → <b>홈 화면에 추가</b></span>
+      </div>
+      <button id="openInstallGuideBtn" type="button" class="btn btn-sm btn-primary">방법</button>
+      <button id="dismissBannerBtn" type="button" class="banner-close" aria-label="닫기">✕</button>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- TAB 1: POKÉDEX (1,025종 전국 도감)                                    -->
+    <!-- =================================================================== -->
+    <section id="view-dex" class="app-view active" aria-label="전국 도감">
+      <header class="sticky-nav">
+        <div class="container nav-inner">
+          <div class="nav-top-row">
+            <button id="brandResetBtn" type="button" class="brand-btn">
+              <img src="./icons/icon-192.png" alt="" class="nav-app-icon" />
+              <div class="brand-text">
+                <h1 class="brand-title">포켓몬 도감</h1>
+                <span class="brand-sub">1~9세대 1,025종 · 공식 일러스트</span>
+              </div>
+            </button>
+            <div class="nav-right-actions">
+              <button id="quickCameraBtn" type="button" class="btn btn-sm btn-primary" title="AI 사진 검색">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 8.5A2.5 2.5 0 0 1 5.5 6h2l1.4-2h6.2l1.4 2h2A2.5 2.5 0 0 1 21 8.5v9A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5v-9Z"/>
+                  <circle cx="12" cy="13" r="3.5"/>
+                </svg>
+                <span>AI 카메라</span>
+              </button>
+              <button id="randomBtn" type="button" class="btn btn-sm btn-ghost" title="랜덤 포켓몬" aria-label="랜덤 포켓몬">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="search-row">
+            <div class="search-box">
+              <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <circle cx="11" cy="11" r="7.5"></circle>
+                <path stroke-linecap="round" d="M20 20l-3.8-3.8"></path>
+              </svg>
+              <input
+                id="searchInput"
+                type="search"
+                enterkeyhint="search"
+                autocomplete="off"
+                placeholder="이름, 초성(ㅍㅋㅊ·ㄱㄱㄴㅈ), 영문, 번호 검색"
+                aria-label="포켓몬 이름 또는 번호 검색"
+              />
+              <button id="clearSearchBtn" type="button" class="clear-btn hidden" aria-label="검색어 지우기">✕</button>
+            </div>
+            <button id="toggleFiltersBtn" type="button" class="btn btn-ghost filter-toggle-btn" aria-expanded="false">
+              <span>필터</span>
+              <span id="activeFilterDot" class="filter-dot hidden"></span>
+            </button>
+          </div>
+
+          <!-- Collapsible on mobile / always clean on desktop -->
+          <div id="filterDrawer" class="filter-drawer">
+            <div class="filter-row">
+              <span class="filter-label">세대</span>
+              <div id="genFilterList" class="chip-scroll" role="tablist" aria-label="세대 필터"></div>
+            </div>
+            <div class="filter-row">
+              <span class="filter-label">속성</span>
+              <div id="typeFilterList" class="chip-scroll" role="tablist" aria-label="속성 필터"></div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="container view-body">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <span class="result-count"><strong id="resultCount">1,025</strong>마리</span>
+            <button id="resetFilterBtn" type="button" class="text-link hidden">초기화</button>
+          </div>
+          <label class="sort-wrap">
+            <select id="sortSelect" aria-label="정렬 기준">
+              <option value="id-asc">도감번호순</option>
+              <option value="id-desc">번호 역순</option>
+              <option value="name-asc">가나다순</option>
+              <option value="total-desc">종족값 높은순</option>
+              <option value="height-desc">키 큰순</option>
+              <option value="weight-desc">몸무게순</option>
+            </select>
+          </label>
+        </div>
+
+        <div id="catalogLoader" class="catalog-loader">
+          <div class="spinner"></div>
+          <p>1,025종 도감을 불러오는 중...</p>
+        </div>
+
+        <div id="pokedexGrid" class="pokedex-grid" aria-live="polite"></div>
+
+        <div id="emptyState" class="empty-state hidden">
+          <p class="empty-title">일치하는 포켓몬이 없습니다</p>
+          <p class="empty-desc">다른 이름·초성(예: ㅍㅋㅊ, ㄱㄱㄴㅈ)을 입력하거나 AI 카메라 탭을 사용해 보세요.</p>
+          <button id="emptyResetBtn" type="button" class="btn btn-primary">전체 도감 보기</button>
+        </div>
+
+        <div id="loadMoreWrap" class="load-more-wrap hidden">
+          <button id="loadMoreBtn" type="button" class="btn btn-outline">더 보기</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 2: AI CAMERA & PHOTO SCANNER (실시간 카메라 · 사진 · 크롭)          -->
+    <!-- =================================================================== -->
+    <section id="view-camera" class="app-view" aria-label="AI 사진 검색">
+      <header class="sticky-nav">
+        <div class="container nav-inner">
+          <div class="view-title-bar">
+            <div>
+              <h2 class="view-title">AI 포켓몬 스캐너</h2>
+              <p class="view-sub">1,025종 딥러닝 AI · 실시간 카메라 · 영역 크롭</p>
+            </div>
+            <label class="scan-gen-wrap">
+              <select id="scanGenSelect" aria-label="사진 스캔 세대 범위">
+                <option value="0">전 세대 (1,025)</option>
+                <option value="1">1세대 관동</option>
+                <option value="2">2세대 성도</option>
+                <option value="3">3세대 호연</option>
+                <option value="4">4세대 신오</option>
+                <option value="5">5세대 하나</option>
+                <option value="6">6세대 칼로스</option>
+                <option value="7">7세대 알로라</option>
+                <option value="8">8세대 가라르</option>
+                <option value="9">9세대 팔데아</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </header>
+
+      <div class="container view-body camera-page-stack">
+        <!-- 3-Tier Engine Selector -->
+        <div class="engine-bar" role="radiogroup" aria-label="사진 인식 AI 엔진">
+          <button id="engineOnnxBtn" type="button" class="engine-card active">
+            <span class="engine-card-title">🧠 딥러닝 AI (추천)</span>
+            <span class="engine-card-sub">1,025종 무료 · 키 불필요 · 로컬 캐시</span>
+          </button>
+          <button id="engineGeminiBtn" type="button" class="engine-card">
+            <span class="engine-card-title">✨ Gemini Vision</span>
+            <span class="engine-card-sub">인형·카드·손그림 초정밀 (API 키)</span>
+          </button>
+          <button id="engineOfflineBtn" type="button" class="engine-card">
+            <span class="engine-card-title">⚡ 오프라인 고속</span>
+            <span class="engine-card-sub">비행기 모드 · 배경 제거 색상 분석</span>
+          </button>
+        </div>
+
+        <!-- ONNX Model Status -->
+        <div id="onnxStatusBox" class="engine-status-box">
+          <div class="engine-status-row">
+            <span id="onnxStatusText">최초 1회 1,025종 AI 모델(31MB)을 받아 저장하면 이후 오프라인에서도 고속 인식합니다.</span>
+            <button id="preloadOnnxBtn" type="button" class="btn btn-sm btn-outline">AI 미리 받기</button>
+          </div>
+          <div id="onnxProgressTrack" class="progress-track hidden">
+            <div id="onnxProgressFill" class="progress-fill"></div>
+          </div>
+        </div>
+
+        <!-- Optional Gemini Key Notice -->
+        <div id="geminiQuickBox" class="engine-status-box hidden">
+          <div class="gemini-key-row">
+            <input id="geminiKeyInputCam" type="password" placeholder="Google AI Studio API Key (AIza...)" autocomplete="off" />
+            <button id="saveGeminiKeyCamBtn" type="button" class="btn btn-sm btn-primary">저장</button>
+          </div>
+          <p id="geminiKeyStatusCam" class="gemini-help"></p>
+        </div>
+
+        <!-- Input Mode Switcher: Live Camera vs Album/Capture -->
+        <div class="segmented full-width">
+          <button id="tabUploadBtn" type="button" class="seg-btn active">📷 사진 촬영 / 앨범 선택</button>
+          <button id="tabCameraBtn" type="button" class="seg-btn">🎥 실시간 카메라 뷰파인더</button>
+        </div>
+
+        <!-- Upload / iOS Native Camera Capture -->
+        <div id="uploadPane">
+          <label id="dropZone" for="photoFileInput" class="drop-zone">
+            <input id="photoFileInput" type="file" accept="image/*" capture="environment" class="hidden" />
+            <div class="drop-icon">📸</div>
+            <p class="drop-title">터치해서 카메라 촬영 또는 사진 선택</p>
+            <p class="drop-sub">아이폰 카메라·사진첩 바로 지원 · Windows에서는 드래그 또는 Ctrl+V 붙여넣기</p>
+          </label>
+          <div class="quick-album-row">
+            <label for="albumOnlyInput" class="btn btn-outline btn-block">
+              <input id="albumOnlyInput" type="file" accept="image/*" class="hidden" />
+              <span>🖼️ 사진 보관함(앨범)에서 고르기</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Live Camera Viewfinder -->
+        <div id="cameraPane" class="hidden">
+          <div class="camera-stage">
+            <video id="cameraVideo" autoplay playsinline muted class="hidden"></video>
+            <div id="cameraStatus" class="camera-status">카메라 권한을 요청하는 중...</div>
+            <div id="viewfinderGuides" class="viewfinder hidden" aria-hidden="true"></div>
+          </div>
+          <div class="shutter-bar">
+            <button id="switchCameraBtn" type="button" class="btn btn-ghost">🔄 전환</button>
+            <button id="captureBtn" type="button" class="shutter-btn" disabled aria-label="촬영 및 스캔">
+              <span class="shutter-inner"></span>
+            </button>
+            <button id="stopCameraBtn" type="button" class="btn btn-ghost">⏹ 중지</button>
+          </div>
+        </div>
+
+        <!-- Interactive Cropper & Recognition Matches -->
+        <div id="scanResultSection" class="card-panel hidden">
+          <div class="scan-grid">
+            <div class="crop-wrap">
+              <div id="cropStage" class="crop-stage" title="드래그하여 포켓몬을 중앙에 맞추세요">
+                <canvas id="cropCanvas" width="240" height="240"></canvas>
+                <div class="crop-guides"></div>
+                <div id="scanLaser" class="scan-laser-overlay hidden">
+                  <div class="laser-bar"></div>
+                  <span id="laserText" class="laser-pill">AI 분석 중...</span>
+                </div>
+              </div>
+              <div class="crop-controls">
+                <span>확대</span>
+                <input id="cropZoomSlider" type="range" min="1.0" max="3.5" step="0.1" value="1.0" aria-label="사진 확대 배율" />
+                <span id="cropZoomVal">1.0×</span>
+              </div>
+              <div class="crop-actions">
+                <button id="cropResetBtn" type="button" class="btn btn-outline">초기화</button>
+                <button id="rescanCropBtn" type="button" class="btn btn-primary">이 영역 스캔</button>
+              </div>
+            </div>
+
+            <div class="scan-matches-col">
+              <div class="scan-matches-head">
+                <h3>인식 결과</h3>
+                <span id="scanMethodBadge" class="badge-soft">대기 중</span>
+              </div>
+              <div id="extractedSwatches" class="swatch-row"></div>
+              <div id="scanMatchList" class="scan-match-list"></div>
+              <p class="scan-tip">💡 배경이나 카드 테두리가 많으면 사진을 <b>손가락으로 드래그·확대</b>해 포켓몬만 맞춘 뒤 <b>이 영역 스캔</b>을 누르세요.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sample Quick Test -->
+        <div class="card-panel">
+          <div class="sample-head">
+            <span>샘플 공식 사진으로 바로 테스트</span>
+            <span class="sample-hint">탭하면 AI 즉시 판별</span>
+          </div>
+          <div id="sampleGrid" class="sample-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 3: MY POKÉDEX (포획한 포켓몬 · 즐겨찾기)                             -->
+    <!-- =================================================================== -->
+    <section id="view-collection" class="app-view" aria-label="내 도감">
+      <header class="sticky-nav">
+        <div class="container nav-inner">
+          <div class="view-title-bar">
+            <div>
+              <h2 class="view-title">내 도감</h2>
+              <p class="view-sub">포획한 포켓몬과 즐겨찾기 기록 (기기 자동 저장)</p>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="container view-body camera-page-stack">
+        <div class="card-panel progress-card">
+          <div class="progress-stats-row">
+            <div>
+              <div class="spec-label">전국 도감 포획 달성률</div>
+              <div class="progress-big"><strong id="caughtCountNum">0</strong> / 1,025 <span id="caughtPctNum" class="pct-pill">0.0%</span></div>
+            </div>
+            <div class="fav-stat-box">
+              <div class="spec-label">즐겨찾기</div>
+              <div class="progress-big" id="favCountNum">0</div>
+            </div>
+          </div>
+          <div class="progress-track lg">
+            <div id="caughtProgressFill" class="progress-fill"></div>
+          </div>
+        </div>
+
+        <div class="segmented full-width">
+          <button id="colCaughtTab" type="button" class="seg-btn active">🔴 잡은 포켓몬</button>
+          <button id="colFavTab" type="button" class="seg-btn">❤️ 즐겨찾기</button>
+        </div>
+
+        <div id="collectionGrid" class="pokedex-grid"></div>
+        <div id="collectionEmpty" class="empty-state hidden">
+          <p class="empty-title" id="collectionEmptyTitle">아직 등록한 포켓몬이 없습니다</p>
+          <p class="empty-desc">포켓몬 상세 화면에서 <b>포획</b> 또는 <b>즐겨찾기</b> 버튼을 누르면 여기에 기록됩니다.</p>
+          <button id="goDexFromColBtn" type="button" class="btn btn-primary">도감 구경하러 가기</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 4: SETTINGS & iOS INSTALL GUIDE (앱 설치 · 오프라인 캐시 · 설정)     -->
+    <!-- =================================================================== -->
+    <section id="view-settings" class="app-view" aria-label="앱 설정 및 설치">
+      <header class="sticky-nav">
+        <div class="container nav-inner">
+          <div class="view-title-bar">
+            <div>
+              <h2 class="view-title">iOS 앱 설치 · 설정</h2>
+              <p class="view-sub">홈 화면 설치, 비행기 모드 오프라인 캐시, AI 모델 관리</p>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="container view-body camera-page-stack">
+        <!-- iOS Install Card -->
+        <div class="card-panel settings-card">
+          <div class="settings-card-head">
+            <img src="./icons/apple-touch-icon-180.png" alt="" class="settings-app-icon" />
+            <div>
+              <h3>아이폰(iOS) 홈 화면에 앱으로 설치</h3>
+              <p id="installStatusBadge" class="section-sub">설치 상태 확인 중...</p>
+            </div>
+          </div>
+          <ol class="install-steps">
+            <li>아이폰 <strong>Safari</strong> 브라우저에서 이 주소를 엽니다.</li>
+            <li>화면 하단 중앙의 <strong>공유 버튼(네모에 위쪽 화살표 ↑)</strong>을 탭합니다.</li>
+            <li>메뉴를 내려 <strong>「홈 화면에 추가」</strong>를 탭한 뒤 오른쪽 위 <strong>「추가」</strong>를 누릅니다.</li>
+            <li>홈 화면에 생긴 <strong>포켓몬 도감</strong> 아이콘을 누르면 전체화면 앱처럼 실행됩니다!</li>
+          </ol>
+          <button id="pwaNativeInstallBtn" type="button" class="btn btn-primary hidden">📲 이 기기에 바로 앱 설치하기</button>
+        </div>
+
+        <!-- Offline Sprite Cache -->
+        <div class="card-panel settings-card">
+          <h3>✈️ 비행기 모드 대비: 1,025종 이미지 오프라인 저장</h3>
+          <p class="section-sub">한 번 저장해 두면 인터넷이 없는 곳에서도 1,025종 모든 포켓몬 일러스트(약 8.3MB)가 즉시 표시됩니다.</p>
+          <div class="settings-action-row">
+            <button id="cacheAllSpritesBtn" type="button" class="btn btn-primary">1,025종 일러스트 전체 저장</button>
+            <span id="spriteCacheStatus" class="section-sub"></span>
+          </div>
+          <div id="spriteCacheTrack" class="progress-track hidden">
+            <div id="spriteCacheFill" class="progress-fill"></div>
+          </div>
+        </div>
+
+        <!-- Deep Learning AI Model Cache -->
+        <div class="card-panel settings-card">
+          <h3>🧠 1,025종 딥러닝 AI 모델 관리</h3>
+          <p id="aiCacheInfo" class="section-sub">브라우저 로컬 저장소(IndexedDB)에 DenseNet121 ONNX 모델(31MB)을 보관합니다.</p>
+          <div class="settings-action-row">
+            <button id="settingsPreloadAiBtn" type="button" class="btn btn-outline">AI 모델 지금 내려받기</button>
+            <button id="settingsClearAiBtn" type="button" class="btn btn-ghost">AI 캐시 비우기</button>
+          </div>
+        </div>
+
+        <!-- Gemini Vision API Key -->
+        <div class="card-panel settings-card">
+          <h3>✨ Gemini Vision API 키 (선택)</h3>
+          <p class="section-sub">실물 인형·피규어·포켓몬 카드·손그림을 최상 정확도로 판별할 때 사용합니다. 키는 이 기기 브라우저에만 저장됩니다.</p>
+          <div class="gemini-key-row">
+            <input id="geminiKeyInputSet" type="password" placeholder="Google AI Studio API Key (AIza...)" autocomplete="off" />
+            <button id="saveGeminiKeySetBtn" type="button" class="btn btn-sm btn-primary">저장</button>
+            <button id="clearGeminiKeySetBtn" type="button" class="btn btn-sm btn-outline">삭제</button>
+          </div>
+          <p id="geminiKeyStatusSet" class="gemini-help"></p>
+          <p class="gemini-help">무료 키 발급: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a></p>
+        </div>
+
+        <!-- Theme Selector -->
+        <div class="card-panel settings-card">
+          <h3>🎨 화면 테마</h3>
+          <div class="segmented full-width">
+            <button id="themeAutoBtn" type="button" class="seg-btn active">시스템 자동</button>
+            <button id="themeLightBtn" type="button" class="seg-btn">라이트</button>
+            <button id="themeDarkBtn" type="button" class="seg-btn">다크</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- BOTTOM iOS TAB BAR                                                  -->
+    <!-- =================================================================== -->
+    <nav class="ios-tabbar" aria-label="메인 탭 메뉴">
+      <button type="button" class="tab-item active" data-tab="dex">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/>
+          <line x1="3" y1="12" x2="21" y2="12"/>
+          <circle cx="12" cy="12" r="2.8" fill="var(--surface)"/>
+        </svg>
+        <span>도감</span>
+      </button>
+      <button type="button" class="tab-item" data-tab="camera">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 8.5A2.5 2.5 0 0 1 5.5 6h2l1.4-2h6.2l1.4 2h2A2.5 2.5 0 0 1 21 8.5v9A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5v-9Z"/>
+          <circle cx="12" cy="13" r="3.5"/>
+        </svg>
+        <span>AI 카메라</span>
+      </button>
+      <button type="button" class="tab-item" data-tab="collection">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-7-4.5-9.2-8.7C1.2 9.1 3 5.5 6.6 5.5c2 0 3.4 1.1 4.4 2.5 1-1.4 2.4-2.5 4.4-2.5 3.6 0 5.4 3.6 3.8 6.8C19 16.5 12 21 12 21Z"/>
+        </svg>
+        <span>내 도감</span>
+      </button>
+      <button type="button" class="tab-item" data-tab="settings">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+        </svg>
+        <span>설치·설정</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Pokémon Detail Sheet Modal -->
+  <div id="detailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <div class="modal-sheet detail-sheet">
+      <div class="sheet-grabber" aria-hidden="true"></div>
+      <div class="modal-header detail-header">
+        <div class="detail-nav">
+          <button id="prevPokemonBtn" type="button" class="btn btn-sm btn-outline" aria-label="이전 포켓몬">◀</button>
+          <span id="detailHeaderNum" class="dex-num-pill">No. 0025</span>
+          <button id="nextPokemonBtn" type="button" class="btn btn-sm btn-outline" aria-label="다음 포켓몬">▶</button>
+        </div>
+        <div class="detail-header-actions">
+          <button id="toggleCaughtBtn" type="button" class="btn btn-sm btn-outline" title="포획 기록">⚪ 미포획</button>
+          <button id="toggleFavBtn" type="button" class="btn btn-sm btn-outline" title="즐겨찾기" aria-label="즐겨찾기">🤍</button>
+          <button id="closeDetailBtn" type="button" class="close-x" aria-label="닫기">✕</button>
+        </div>
+      </div>
+      <div id="detailBody" class="detail-body"></div>
+    </div>
+  </div>
+
+  <canvas id="visionCanvas" width="96" height="96" class="hidden"></canvas>
+  <script src="./app.js"></script>
+</body>
+</html>
