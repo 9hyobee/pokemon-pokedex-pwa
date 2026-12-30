@@ -127,6 +127,11 @@
     movesDict: {},
     movesByPoke: {},
     colorIndex: {},
+    searchMeta: {},
+    matchMeta: new Map(),
+    aiSearchResults: null,
+    isSentenceMode: false,
+    userPinnedSort: false,
     filtered: [],
     renderedCount: 0,
     query: '',
@@ -163,6 +168,12 @@
   // DOM refs
   const searchInput = document.getElementById('searchInput');
   const clearSearchBtn = document.getElementById('clearSearchBtn');
+  const exampleQueryBar = document.getElementById('exampleQueryBar');
+  const sentenceBar = document.getElementById('sentenceBar');
+  const sentenceModeBadge = document.getElementById('sentenceModeBadge');
+  const sentenceTagsText = document.getElementById('sentenceTagsText');
+  const aiSentenceBtn = document.getElementById('aiSentenceBtn');
+  const aiSentenceResult = document.getElementById('aiSentenceResult');
   const toggleFiltersBtn = document.getElementById('toggleFiltersBtn');
   const activeFilterDot = document.getElementById('activeFilterDot');
   const filterDrawer = document.getElementById('filterDrawer');
@@ -302,23 +313,403 @@
     });
   }
 
-  function matchesQuery(p, raw) {
-    const q = raw.trim().toLowerCase().replace(/^#|no\.\s*/i, '');
-    if (!q) return true;
+  // =========================================================================
+  // 4B. KOREAN DESCRIPTIVE SENTENCE SEARCH ENGINE (1,025종 · 5,136개 공식 도감 설명)
+  // =========================================================================
+  const COLOR_KO_LABELS = {
+    yellow: '노랑', red: '빨강/주황', blue: '파랑', green: '초록', pink: '분홍',
+    purple: '보라', black: '검정', white: '하양', brown: '갈색', gray: '회색',
+  };
+
+  const COLOR_RULES = [
+    { key: 'yellow', re: /노란|노랑|노랗|(?:^|[^주])황색|금색|레몬색/ },
+    { key: 'red', re: /빨간|빨강|붉은|적색|새빨간|다홍|주황|오렌지/ },
+    { key: 'blue', re: /파란|파랑|푸른|청색|남색|하늘색/ },
+    { key: 'green', re: /초록|녹색|연두|풀색/ },
+    { key: 'pink', re: /분홍|핑크|연분홍/ },
+    { key: 'purple', re: /보라|보랏|자주|퍼플/ },
+    { key: 'black', re: /검은|검정|까만|까맣|흑색|새까만/ },
+    { key: 'white', re: /하얀|하양|흰색|흰|하얗|백색/ },
+    { key: 'brown', re: /갈색|밤색|황토|브라운|주황|오렌지/ },
+    { key: 'gray', re: /회색|은색|잿빛|실버|그레이/ },
+  ];
+
+  const TYPE_RULES = [
+    { key: 'fire', re: /불꽃|화염|불이|불을|불타|용암|마그마|화상|뜨거운/ },
+    { key: 'water', re: /물타입|물속|수중|파도|바다|물대포|거품|헤엄|물을|물고기|수리검/ },
+    { key: 'electric', re: /전기|번개|벼락|방전|전격|볼트|찌릿|전류/ },
+    { key: 'grass', re: /풀타입|풀\s|식물|씨앗|꽃봉오리|잎사귀|덩굴|나뭇잎|광합성|꽃이/ },
+    { key: 'ice', re: /얼음|빙하|냉기|눈보라|얼리|서리|눈사람|차가운/ },
+    { key: 'fighting', re: /격투|무술|권투|펀치|파동|근육|격투가/ },
+    { key: 'poison', re: /독가스|독타입|맹독|독침|오물|독액|독소/ },
+    { key: 'ground', re: /땅타입|지진|모래|진흙|땅속|두더지|사막/ },
+    { key: 'flying', re: /비행|하늘을|날개|날아|독수리|부엉이|까마귀/ },
+    { key: 'psychic', re: /에스퍼|염력|초능력|최면|사이코|텔레파시|유전자/ },
+    { key: 'bug', re: /벌레|곤충|나비|나방|애벌레|번데기|거미|딱정벌레|사마귀|꿀벌/ },
+    { key: 'rock', re: /바위|암석|돌덩이|화석|광석|수정/ },
+    { key: 'ghost', re: /고스트|유령|귀신|영혼|저주|그림자|원한|탈을/ },
+    { key: 'dragon', re: /드래곤|용포켓몬|용의|비룡|(?:^|\s)용(?:\s|$)/ },
+    { key: 'dark', re: /악타입|어둠|사악|도둑|악당|달빛|야행성/ },
+    { key: 'steel', re: /강철|금속|철판|갑옷|로봇|기계|톱니|자석|철갑/ },
+    { key: 'fairy', re: /페어리|요정|천사|리본|달콤|크림|케이크/ },
+    { key: 'normal', re: /노말/ },
+  ];
+
+  const SHAPE_RULES = [
+    { keys: ['ball', 'heads'], re: /둥근|동그란|풍선|공모양|구슬/ },
+    { keys: ['squiggle'], re: /뱀|구렁이|지렁이|길쭉/ },
+    { keys: ['fish'], re: /물고기|지느러미|고래|상어|잉어/ },
+    { keys: ['quadruped'], re: /네발|사족|강아지|고양이|여우|사슴|사자|호랑이|거북/ },
+    { keys: ['wings', 'bug-wings'], re: /날개|나비|나방|잠자리|박쥐/ },
+    { keys: ['humanoid', 'upright'], re: /두발|인간형|닌자|기사|마법사|전사/ },
+    { keys: ['tentacles', 'armor'], re: /촉수|문어|오징어|해파리/ },
+  ];
+
+  const GEN_NAME_RULES = [
+    { gen: 1, re: /1\s*세대|관동/ }, { gen: 2, re: /2\s*세대|성도/ }, { gen: 3, re: /3\s*세대|호연/ },
+    { gen: 4, re: /4\s*세대|신오/ }, { gen: 5, re: /5\s*세대|하나/ }, { gen: 6, re: /6\s*세대|칼로스/ },
+    { gen: 7, re: /7\s*세대|알로라/ }, { gen: 8, re: /8\s*세대|가라르/ }, { gen: 9, re: /9\s*세대|팔데아/ },
+  ];
+
+  const SYNONYMS = [
+    { re: /뚱뚱|살찐|거구/, add: ['잠', '먹', '배', '체중'] },
+    { re: /자는|졸음|수면|잠들|자장가|잠재우/, add: ['잠', '수면', '졸음', '잠들', '노래'] },
+    { re: /흉내|위장|변장|뒤집어쓰/, add: ['흉내', '천', '탈', '변신'] },
+    { re: /두통|머리아/, add: ['두통', '염동력', '머리'] },
+    { re: /대포|로켓포/, add: ['로켓포', '대포', '물줄기', '등껍질'] },
+    { re: /수리검|닌자|시노비/, add: ['수리검', '시노비', '닌자', '압축'] },
+    { re: /거북이|거북/, add: ['거북', '등껍질', '껍질'] },
+    { re: /도롱뇽|도마뱀/, add: ['도롱뇽', '도마뱀', '꼬리'] },
+    { re: /개구리|두꺼비/, add: ['개구리', '두꺼비', '올챙이'] },
+    { re: /유령|귀신/, add: ['가스', '그림자', '영혼', '고스트', '저주'] },
+    { re: /진화.*여러|여러.*진화|다양.*진화|갈라지/, add: ['진화', '유전자', '불규칙'] },
+    { re: /유전자|조작|복제|실험/, add: ['유전자', '재조합', '만들', '사이코'] },
+    { re: /노래|자장가/, add: ['노래', '자장가', '잠', '목소리'] },
+    { re: /불이|불을|불뿜|불타/, add: ['불꽃', '화염', '타오르'] },
+    { re: /독가스/, add: ['가스', '독가스', '독'] },
+    { re: /천을|천으로/, add: ['천', '탈', '뒤집어쓰'] },
+    { re: /강아지|개|여우/, add: ['여우', '강아지', '개', '꼬리'] },
+    { re: /고양이|냥이|야옹/, add: ['고양이', '야옹', '발톱'] },
+  ];
+
+  const STOPWORDS = new Set([
+    '포켓몬', '포켓몬스터', '캐릭터', '몬스터', '종류', '이름', '생긴', '있는', '없는',
+    '하는', '되는', '같은', '처럼', '매우', '아주', '엄청', '계속', '항상', '자주', '주로',
+    '찾아줘', '알려줘', '뭐야', '누구야', '가진', '달린', '붙은', '쓰는', '내고', '내서',
+    '하고', '해서', '하여', '만들어진', '이루어진', '시달리는', '뒤집어쓰고', '붙어있는',
+    '심어져', '불러서', '던지는', '먹고', '날아다니는', '헤엄치는', '느끼는', '갈라지는',
+    '여러', '가지', '가지로', '타입', '속성', '색깔', '모양', '느낌',
+  ]);
+
+  const SUFFIX_RE = /(에서부터|으로부터|어있는|아있는|고있는|하고있는|에서는|에서도|에게서|이라면|이라서|이라도|처럼|같이|부터|까지|에서|에게|한테|으로|로는|로서|보다|마다|밖에|이나|이랑|하고|이며|이고|인데|라서|여서|에는|에도|에만|하는|되는|있는|없는|해서|하여|하며|하면|하게|하기|적인|은|는|이|가|을|를|에|의|와|과|도|만|로|한|된|인|적|게|고|서|며|면)$/;
+  const PURE_COLOR_RE = /^(노란|노랑|노랗|빨간|빨강|붉은|주황|오렌지|파란|파랑|푸른|하늘색|초록|녹색|연두|분홍|핑크|보라|자주|검은|검정|까만|하얀|하양|흰색|갈색|밤색|회색|은색|주황색|노란색|빨간색|파란색|초록색|분홍색|보라색|검은색|하얀색)$/;
+  const SINGLE_CHAR_NOUNS = new Set(['쥐', '불', '물', '용', '뱀', '새', '곰', '개', '독', '탈', '볼', '꽃', '알', '눈', '별', '달', '칼', '검']);
+
+  function stripKoWord(word) {
+    let w = word.replace(/[^가-힣a-z0-9]/gi, '').toLowerCase();
+    if (w.length <= 1) return '';
+    let prev = '';
+    for (let iter = 0; iter < 2 && w !== prev && w.length > 2; iter++) {
+      prev = w;
+      const stripped = w.replace(SUFFIX_RE, '');
+      if (stripped.length >= 2) w = stripped;
+    }
+    return w;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  const dfCache = new Map();
+  function getDocFreq(term) {
+    if (dfCache.has(term)) return dfCache.get(term);
+    let c = 0;
+    for (const p of state.catalog) if (p._fullText && p._fullText.includes(term)) c++;
+    dfCache.set(term, c);
+    return c;
+  }
+
+  function extractSnippet(descs, highlightTerms) {
+    if (!descs || !descs.length || !highlightTerms.length) return '';
+    let bestDesc = '';
+    let bestHits = 0;
+    for (const tx of descs) {
+      const low = tx.toLowerCase();
+      let h = 0;
+      for (const term of highlightTerms) if (term.length >= 2 && low.includes(term)) h++;
+      if (h > bestHits) { bestHits = h; bestDesc = tx; }
+    }
+    if (!bestDesc) return '';
+    let html = escapeHtml(bestDesc);
+    const sortedTerms = Array.from(new Set(highlightTerms.filter(t => t.length >= 2))).sort((a, b) => b.length - a.length).slice(0, 5);
+    for (const t of sortedTerms) {
+      const safeRe = new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+      html = html.replace(safeRe, m => `<mark>${m}</mark>`);
+    }
+    return html;
+  }
+
+  function matchesDirectQuery(p, q) {
     const idStr = String(p.id);
     if (idStr === q || idStr.padStart(4, '0').includes(q)) return true;
-    if (p.nameKo.includes(q)) return true;
+    if (p.nameKo.toLowerCase().includes(q)) return true;
     if (p._chosung.includes(q)) return true;
     if (p.nameEn.toLowerCase().includes(q)) return true;
     if (p.nameJa.includes(q)) return true;
-    if (p.genus.includes(q)) return true;
+    if (p.genus.toLowerCase().includes(q)) return true;
     if (p.types.some(t => TYPES[t].ko.includes(q) || t.includes(q))) return true;
     return false;
+  }
+
+  function evaluateSearchQuery(rawQuery) {
+    const trimmed = rawQuery.trim();
+    const q = trimmed.toLowerCase().replace(/^#|no\.\s*/i, '');
+    state.matchMeta.clear();
+
+    if (!q) {
+      state.isSentenceMode = false;
+      return { list: state.catalog.slice(), isSentence: false, detectedTags: [] };
+    }
+
+    // 1. Check if this is a simple single-term name/number/chosung/type lookup
+    const hasSpace = /\s/.test(q);
+    if (!hasSpace) {
+      const directMatches = state.catalog.filter(p => matchesDirectQuery(p, q));
+      if (directMatches.length > 0 && q.length <= 8) {
+        state.isSentenceMode = false;
+        return { list: directMatches, isSentence: false, detectedTags: [] };
+      }
+    }
+
+    // 2. Full Korean Descriptive Sentence Search Mode
+    state.isSentenceMode = true;
+    const colors = COLOR_RULES.filter(r => r.re.test(q)).map(r => r.key);
+    const types = TYPE_RULES.filter(r => r.re.test(q)).map(r => r.key);
+    const shapes = [];
+    for (const r of SHAPE_RULES) if (r.re.test(q)) shapes.push(...r.keys);
+
+    const rawWords = q.split(/[\s,./?!~·"'()\[\]]+/).filter(Boolean);
+    const tokenSet = new Set();
+    for (const rw of rawWords) {
+      if (STOPWORDS.has(rw)) continue;
+      const k1 = rw.replace(/(은|는|이|가|을|를|에|의|와|과|도|만|로)$/, '');
+      if (k1.length === 1 && SINGLE_CHAR_NOUNS.has(k1)) {
+        tokenSet.add(k1);
+        continue;
+      }
+      const st = stripKoWord(rw);
+      if (st && st.length >= 2 && !STOPWORDS.has(st) && !PURE_COLOR_RE.test(rw) && !PURE_COLOR_RE.test(st)) {
+        tokenSet.add(st);
+      }
+    }
+
+    const synSet = new Set();
+    for (const s of SYNONYMS) {
+      if (s.re.test(q)) for (const a of s.add) if (!tokenSet.has(a)) synSet.add(a);
+    }
+
+    const wantHeavy = /무거운|뚱뚱|거구|묵직/.test(q);
+    const wantLight = /가벼운/.test(q);
+    const wantSmall = /작은|꼬마|아기|조그만|미니/.test(q);
+    const wantBig = /거대한|거대|초대형|엄청\s*큰/.test(q);
+    const wantFast = /빠른|재빠른|고속|스피드/.test(q);
+    const wantLegend = /전설/.test(q);
+    const wantMyth = /환상/.test(q);
+    const genHit = GEN_NAME_RULES.find(g => g.re.test(q));
+    const wantGen = genHit ? genHit.gen : 0;
+
+    const tokens = Array.from(tokenSet).map(t => ({ t, idf: Math.log((state.catalog.length + 1) / (getDocFreq(t) + 1)) + 0.5 }));
+    const syns = Array.from(synSet).map(t => ({ t, idf: Math.log((state.catalog.length + 1) / (getDocFreq(t) + 1)) + 0.4 }));
+    const isMultiWord = tokens.length >= 2 || hasSpace;
+
+    const detectedTags = [
+      ...colors.map(c => COLOR_KO_LABELS[c] || c),
+      ...types.map(t => `${TYPES[t].ko}타입`),
+      ...(wantLegend ? ['전설'] : []),
+      ...(wantMyth ? ['환상'] : []),
+      ...(wantGen ? [`${wantGen}세대`] : []),
+      ...tokens.slice(0, 6).map(x => x.t),
+    ];
+
+    const matched = [];
+    for (const p of state.catalog) {
+      let score = 0;
+      let hits = 0;
+      const tags = [];
+      const hlTerms = [];
+
+      // Direct full-phrase bonus if user literally typed a Pokémon name with spaces
+      if (!isMultiWord && matchesDirectQuery(p, q)) {
+        score += 25; hits += 2; tags.push(p.nameKo);
+      }
+
+      for (const { t, idf } of tokens) {
+        const inName = p.nameKo.toLowerCase().includes(t) || p.nameEn.toLowerCase().includes(t);
+        const inGenus = p._genusLower.includes(t);
+        const inDesc = p._descs.some(tx => tx.toLowerCase().includes(t));
+        const inAbMove = p._abMoveText.includes(t);
+        if (inName || inGenus || inDesc || inAbMove) {
+          hits++;
+          tags.push(t);
+          hlTerms.push(t);
+          // Avoid letting another Pokémon's name mentioned inside a sentence ("피카츄를 흉내내는...") beat the actual subject
+          if (inName) score += idf * (isMultiWord ? 1.8 : 3.2);
+          if (inGenus) score += idf * 2.6;
+          if (inDesc) score += idf * 2.1;
+          if (inAbMove) score += idf * 1.1;
+        }
+      }
+
+      for (const { t, idf } of syns) {
+        const inGenus = p._genusLower.includes(t);
+        const inDesc = p._descs.some(tx => tx.toLowerCase().includes(t));
+        const inAbMove = p._abMoveText.includes(t);
+        if (inGenus || inDesc || inAbMove) {
+          hits += 0.6;
+          hlTerms.push(t);
+          if (inGenus) score += idf * 1.4;
+          if (inDesc) score += idf * 1.15;
+          if (inAbMove) score += idf * 0.6;
+        }
+      }
+
+      if (colors.length && colors.includes(p._color)) {
+        score += 9.0; hits += 1.0;
+        tags.push(COLOR_KO_LABELS[p._color] || p._color);
+      }
+
+      if (types.length) {
+        let matchedTypeCount = 0;
+        for (const tk of types) {
+          if (p.types.includes(tk)) {
+            score += 9.5; hits += 1.0; matchedTypeCount++;
+            tags.push(TYPES[tk].ko);
+          }
+        }
+        if (types.length >= 2 && matchedTypeCount === types.length) score += 6.0;
+      }
+
+      if (shapes.length && shapes.includes(p._shape)) { score += 2.5; hits += 0.3; }
+      if (wantHeavy && p.weight >= 100) { score += 5.0; hits += 0.5; tags.push('무거움'); }
+      if (wantLight && p.weight <= 5) { score += 4.5; hits += 0.5; tags.push('가벼움'); }
+      if (wantSmall && p.height <= 0.6) { score += 4.5; hits += 0.5; tags.push('작음'); }
+      if (wantBig && p.height >= 1.8) { score += 4.5; hits += 0.5; tags.push('거대'); }
+      if (wantFast && p.stats.spe >= 100) { score += 4.5; hits += 0.5; tags.push('고속'); }
+      if (wantLegend && p.isLegendary) { score += 9.0; hits += 1.0; tags.push('전설'); }
+      if (wantMyth && p.isMythical) { score += 9.0; hits += 1.0; tags.push('환상'); }
+      if (wantGen && p.gen === wantGen) { score += 7.5; hits += 0.8; tags.push(`${wantGen}세대`); }
+
+      if (hits >= 2) score *= (1 + Math.min(0.9, (hits - 1) * 0.20));
+
+      // Require minimum meaningful relevance so weak single-trait noise doesn't flood long sentences
+      const minScore = (tokens.length + colors.length + types.length) >= 3 ? 6.5 : 1.0;
+      if (score >= minScore) {
+        state.matchMeta.set(p.id, {
+          score,
+          tags: Array.from(new Set(tags)).slice(0, 4),
+          snippet: extractSnippet(p._descs, hlTerms),
+          aiReason: '',
+        });
+        matched.push(p);
+      }
+    }
+
+    // Merge optional Gemini AI sentence results on top if present for this exact query
+    if (state.aiSearchResults && state.aiSearchResults.query === trimmed) {
+      const existingIds = new Set(matched.map(p => p.id));
+      state.aiSearchResults.items.forEach((item, idx) => {
+        const p = state.catalogMap.get(item.id);
+        if (!p) return;
+        const prev = state.matchMeta.get(p.id) || { score: 0, tags: [], snippet: '' };
+        state.matchMeta.set(p.id, {
+          ...prev,
+          score: 500 - idx * 35 + prev.score,
+          aiReason: item.reason || 'AI 추천 일치',
+          tags: ['✨ AI 추천', ...prev.tags].slice(0, 4),
+        });
+        if (!existingIds.has(p.id)) {
+          matched.push(p);
+          existingIds.add(p.id);
+        }
+      });
+    }
+
+    return { list: matched, isSentence: true, detectedTags: Array.from(new Set(detectedTags)).slice(0, 8) };
+  }
+
+  async function runGeminiSentenceSearch() {
+    const q = state.query.trim();
+    if (!q) return;
+    if (!state.geminiApiKey.trim()) {
+      aiSentenceResult.classList.remove('hidden');
+      aiSentenceResult.innerHTML = `기본 문장 검색은 API 키 없이 오프라인으로 작동합니다. 복잡한 추리·애니메이션 설명까지 AI로 해석하려면 <b>설치·설정</b> 탭에서 무료 Google AI Studio 키를 등록해 주세요. <button type="button" id="jumpToGeminiSettingBtn" class="text-link">설정으로 이동 →</button>`;
+      const jBtn = document.getElementById('jumpToGeminiSettingBtn');
+      if (jBtn) jBtn.addEventListener('click', () => switchTab('settings'));
+      return;
+    }
+
+    aiSentenceBtn.disabled = true;
+    aiSentenceBtn.textContent = '✨ AI 분석 중...';
+    aiSentenceResult.classList.remove('hidden');
+    aiSentenceResult.textContent = 'Gemini AI가 문장 의미를 해석하여 1,025종 포켓몬 중 가장 잘 맞는 후보를 찾고 있습니다...';
+
+    const prompt = `A Korean user described a Pokémon with this sentence: "${q}".
+Identify the top 6 most likely official Pokémon species (National Pokédex ID 1 to 1025) that match this description.
+Return ONLY valid JSON with no markdown fences:
+{"matches":[{"id":25,"reason":"볼에 전기 주머니가 있는 노란 쥐 포켓몬"}]}
+Rules:
+- "id" MUST be an integer between 1 and 1025.
+- "reason" MUST be a concise Korean explanation (under 35 characters).`;
+
+    try {
+      let items = null;
+      for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+        try {
+          const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': state.geminiApiKey.trim() },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.1, responseMimeType: 'application/json' },
+            }),
+          });
+          if (!resp.ok) continue;
+          const json = await resp.json();
+          const text = (json.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+          const parsed = JSON.parse(text.replace(/```json|```/g, '').trim());
+          const mapped = (parsed.matches || [])
+            .map(m => ({ id: Number(m.id), reason: String(m.reason || '') }))
+            .filter(m => state.catalogMap.has(m.id));
+          if (mapped.length > 0) { items = mapped; break; }
+        } catch (_) {}
+      }
+      if (!items) throw new Error('응답을 해석하지 못했습니다');
+
+      state.aiSearchResults = { query: q, items };
+      state.sortBy = 'relevance';
+      sortSelect.value = 'relevance';
+      aiSentenceResult.textContent = `✨ AI 정밀 해석 완료 — 가장 잘 맞는 포켓몬 ${items.length}종을 최상단에 배치했습니다.`;
+      applyFilters();
+    } catch (err) {
+      aiSentenceResult.textContent = `AI 해석에 실패했습니다 (${String(err.message || err).slice(0, 60)}). API 키나 네트워크 상태를 확인해 주세요.`;
+    } finally {
+      aiSentenceBtn.disabled = false;
+      aiSentenceBtn.textContent = '✨ AI 정밀 해석';
+    }
   }
 
   function createCardHTML(p) {
     const caught = state.caughtIds.has(p.id);
     const fav = state.favIds.has(p.id);
+    const meta = state.isSentenceMode ? state.matchMeta.get(p.id) : null;
+    const matchTagsHTML = meta && meta.tags.length
+      ? `<div class="card-match-pills">${meta.tags.map(t => `<span class="match-tag-mini">${escapeHtml(t)}</span>`).join('')}</div>`
+      : '';
+    const snippetHTML = meta && (meta.aiReason || meta.snippet)
+      ? `<div class="card-match-snippet">${meta.aiReason ? `✨ ${escapeHtml(meta.aiReason)}` : meta.snippet}</div>`
+      : '';
+
     return `
       <button type="button" class="poke-card" data-id="${p.id}">
         <div class="card-art-wrap">
@@ -333,19 +724,51 @@
           <span class="card-name">${p.nameKo}</span>
           <span class="card-name-en">${p.nameEn}</span>
           <div class="type-row">${p.types.map(t => typePillHTML(t)).join('')}</div>
+          ${matchTagsHTML}
+          ${snippetHTML}
         </div>
       </button>
     `;
   }
 
   function applyFilters() {
-    const list = state.catalog.filter(p => {
+    const evalRes = evaluateSearchQuery(state.query);
+    let list = evalRes.list.filter(p => {
       if (state.genFilter > 0 && p.gen !== state.genFilter) return false;
       if (state.typeFilter !== 'all' && !p.types.includes(state.typeFilter)) return false;
-      return matchesQuery(p, state.query);
+      return true;
     });
 
+    // Auto-switch to relevance sort when user enters a descriptive sentence
+    if (evalRes.isSentence && !state.userPinnedSort) {
+      state.sortBy = 'relevance';
+      sortSelect.value = 'relevance';
+    } else if (!evalRes.isSentence && state.sortBy === 'relevance') {
+      state.sortBy = 'id-asc';
+      sortSelect.value = 'id-asc';
+    }
+
+    // Update sentence UI bar & quick examples bar
+    exampleQueryBar.classList.toggle('hidden', Boolean(state.query.trim()));
+    if (evalRes.isSentence) {
+      sentenceBar.classList.remove('hidden');
+      const hasAi = state.aiSearchResults && state.aiSearchResults.query === state.query.trim();
+      sentenceModeBadge.textContent = hasAi ? '✨ AI + 문장 설명 검색' : '💬 문장 설명 검색';
+      sentenceTagsText.textContent = evalRes.detectedTags.length
+        ? `추출 키워드: ${evalRes.detectedTags.join(' · ')}`
+        : '공식 도감 설명 5,136개에서 유사 포켓몬 검색 중';
+      if (!hasAi && aiSentenceResult.textContent.startsWith('✨ AI 정밀 해석 완료')) {
+        aiSentenceResult.classList.add('hidden');
+      }
+    } else {
+      sentenceBar.classList.add('hidden');
+      aiSentenceResult.classList.add('hidden');
+    }
+
     switch (state.sortBy) {
+      case 'relevance':
+        list.sort((a, b) => ((state.matchMeta.get(b.id)?.score || 0) - (state.matchMeta.get(a.id)?.score || 0)) || a.id - b.id);
+        break;
       case 'id-desc': list.sort((a, b) => b.id - a.id); break;
       case 'name-asc': list.sort((a, b) => a.nameKo.localeCompare(b.nameKo, 'ko')); break;
       case 'total-desc': list.sort((a, b) => b.total - a.total || a.id - b.id); break;
@@ -391,6 +814,7 @@
 
   function resetAllFilters() {
     state.query = ''; state.genFilter = 0; state.typeFilter = 'all'; state.sortBy = 'id-asc';
+    state.userPinnedSort = false; state.aiSearchResults = null;
     searchInput.value = ''; clearSearchBtn.classList.add('hidden'); sortSelect.value = 'id-asc';
     renderFilters(); applyFilters();
   }
@@ -1262,6 +1686,7 @@ Top 3 most likely Pokémon ranked by confidence (0.0-1.0). "id" MUST be official
 
   searchInput.addEventListener('input', () => {
     state.query = searchInput.value;
+    state.userPinnedSort = false;
     clearSearchBtn.classList.toggle('hidden', !state.query);
     applyFilters();
   });
@@ -1269,10 +1694,26 @@ Top 3 most likely Pokémon ranked by confidence (0.0-1.0). "id" MUST be official
     if (e.key === 'Enter' && state.filtered.length > 0) openDetail(state.filtered[0].id);
   });
   clearSearchBtn.addEventListener('click', () => {
-    searchInput.value = ''; state.query = ''; clearSearchBtn.classList.add('hidden');
+    searchInput.value = ''; state.query = ''; state.userPinnedSort = false; state.aiSearchResults = null;
+    clearSearchBtn.classList.add('hidden');
     applyFilters(); searchInput.focus();
   });
-  sortSelect.addEventListener('change', () => { state.sortBy = sortSelect.value; applyFilters(); });
+  document.querySelectorAll('#exampleChipList .example-chip').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const q = btn.dataset.q || btn.textContent;
+      searchInput.value = q;
+      state.query = q;
+      state.userPinnedSort = false;
+      clearSearchBtn.classList.remove('hidden');
+      applyFilters();
+    });
+  });
+  aiSentenceBtn.addEventListener('click', runGeminiSentenceSearch);
+  sortSelect.addEventListener('change', () => {
+    state.sortBy = sortSelect.value;
+    state.userPinnedSort = true;
+    applyFilters();
+  });
   document.getElementById('brandResetBtn').addEventListener('click', () => { resetAllFilters(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
   resetFilterBtn.addEventListener('click', resetAllFilters);
   document.getElementById('emptyResetBtn').addEventListener('click', resetAllFilters);
@@ -1434,18 +1875,40 @@ Top 3 most likely Pokémon ranked by confidence (0.0-1.0). "id" MUST be official
     if (['dex', 'camera', 'collection', 'settings'].includes(startTab)) switchTab(startTab);
 
     try {
-      const [cat, evos, moves, colorIdx] = await Promise.all([
+      const [cat, evos, moves, colorIdx, searchMeta] = await Promise.all([
         fetch('./data/catalog.json').then(r => r.json()),
         fetch('./data/evolutions.json').then(r => r.json()),
         fetch('./data/moves.json').then(r => r.json()),
         fetch('./data/color_index.json').then(r => r.json()),
+        fetch('./data/search_meta.json').then(r => r.json()).catch(() => ({})),
       ]);
-      state.catalog = cat.map(p => ({ ...p, _chosung: toChosung(p.nameKo) }));
-      state.catalogMap = new Map(state.catalog.map(p => [p.id, p]));
       state.evolutions = evos;
       state.movesDict = moves.dict || {};
       state.movesByPoke = moves.byPokemon || {};
       state.colorIndex = colorIdx;
+      state.searchMeta = searchMeta || {};
+
+      state.catalog = cat.map(p => {
+        const sm = state.searchMeta[String(p.id)] || {};
+        const descs = (sm.t && sm.t.length) ? sm.t : [p.description || ''];
+        const moveNames = (state.movesByPoke[String(p.id)] || []).map(([mid]) => (state.movesDict[String(mid)] || [])[0] || '').join(' ');
+        const abText = (p.abilities || []).map(a => `${a.name} ${a.desc || ''}`).join(' ');
+        const abMoveText = `${abText} ${moveNames}`.toLowerCase();
+        const fullText = `${p.nameKo} ${p.genus} ${descs.join(' ')} ${abMoveText}`.toLowerCase();
+        return {
+          ...p,
+          _chosung: toChosung(p.nameKo),
+          _color: sm.c || '',
+          _shape: sm.s || '',
+          _habitat: sm.h || '',
+          _descs: descs,
+          _genusLower: (p.genus || '').toLowerCase(),
+          _abMoveText: abMoveText,
+          _fullText: fullText,
+        };
+      });
+      state.catalogMap = new Map(state.catalog.map(p => [p.id, p]));
+      dfCache.clear();
 
       catalogLoader.classList.add('hidden');
       renderFilters();
