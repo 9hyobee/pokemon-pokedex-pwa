@@ -1,5 +1,5 @@
 /* Pokédex iOS PWA Service Worker — Offline-First App Shell + Sprite Cache */
-const SHELL_CACHE = 'pokedex-ios-shell-v3';
+const SHELL_CACHE = 'pokedex-ios-shell-v4';
 const IMG_CACHE = 'pokedex-ios-sprites-v1';
 
 const PRECACHE_URLS = [

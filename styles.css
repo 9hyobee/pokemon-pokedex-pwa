@@ -397,7 +397,9 @@ button, input, select { font-family: inherit; color: inherit; }
   position: fixed;
   top: calc(76px + env(safe-area-inset-top, 0px));
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(-50%) translateY(-8px) scale(0.92);
+  opacity: 0;
+  visibility: hidden;
   z-index: 90;
   padding: 7px 15px;
   border-radius: 999px;
@@ -410,6 +412,13 @@ button, input, select { font-family: inherit; color: inherit; }
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   pointer-events: none;
+  transition: opacity 0.24s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.24s ease;
+}
+
+.zoom-toast.visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0) scale(1);
 }
 
 .sort-wrap select, .scan-gen-wrap select {
@@ -423,14 +432,18 @@ button, input, select { font-family: inherit; color: inherit; }
   color: var(--text);
 }
 
-/* Pokédex Grid Cards — iOS Photos-style Pinch Zoom (2 / 3 / 4 columns) */
+/* Pokédex Grid Cards — iOS Photos-style Smooth FLIP Pinch Zoom (2 / 3 / 4 columns) */
 .pokedex-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   transform-origin: center top;
-  transition: transform 0.14s ease-out;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
   touch-action: pan-y;
+}
+
+.pokedex-grid.is-zooming .poke-card {
+  pointer-events: none;
 }
 
 .pokedex-grid[data-cols="2"] {
@@ -466,6 +479,8 @@ button, input, select { font-family: inherit; color: inherit; }
   display: flex;
   flex-direction: column;
   box-shadow: var(--shadow-sm);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
   transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
 .poke-card:active { transform: scale(0.98); }
@@ -913,9 +928,49 @@ button, input, select { font-family: inherit; color: inherit; }
   flex-shrink: 0;
 }
 
-.detail-nav, .detail-header-actions { display: flex; align-items: center; gap: 6px; }
-.dex-num-pill { font-size: 13px; font-weight: 800; padding: 4px 10px; border-radius: 999px; background: var(--surface-alt); border: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.detail-nav { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+.detail-nav .btn { flex-shrink: 0; }
+.detail-header-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.dex-num-pill {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 11px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  line-height: 1.2;
+}
+.dex-pill-no {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dex-pill-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
 .close-x { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-alt); font-size: 14px; cursor: pointer; }
+
+@media (max-width: 440px) {
+  .modal-header { padding: 10px 12px; gap: 6px; }
+  .detail-nav, .detail-header-actions { gap: 4px; }
+  .detail-nav .btn-sm { padding: 0 8px; }
+  .dex-num-pill { padding: 4px 9px; }
+  .dex-pill-no { font-size: 10px; }
+  .dex-pill-name { font-size: 12.5px; }
+}
 
 .detail-body {
   overflow-y: auto;

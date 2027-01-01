@@ -449,7 +449,7 @@
   </div>
 
   <!-- Floating iOS Photos-style Pinch Zoom Density Toast -->
-  <div id="zoomToast" class="zoom-toast hidden" aria-live="polite"></div>
+  <div id="zoomToast" class="zoom-toast" aria-live="polite" aria-hidden="true"></div>
 
   <!-- Pokémon Detail Sheet Modal -->
   <div id="detailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
@@ -458,7 +458,10 @@
       <div class="modal-header detail-header">
         <div class="detail-nav">
           <button id="prevPokemonBtn" type="button" class="btn btn-sm btn-outline" aria-label="이전 포켓몬">◀</button>
-          <span id="detailHeaderNum" class="dex-num-pill">No. 0025</span>
+          <div id="detailHeaderNum" class="dex-num-pill">
+            <span id="detailHeaderNo" class="dex-pill-no">No. 0025</span>
+            <span id="detailHeaderName" class="dex-pill-name">피카츄</span>
+          </div>
           <button id="nextPokemonBtn" type="button" class="btn btn-sm btn-outline" aria-label="다음 포켓몬">▶</button>
         </div>
         <div class="detail-header-actions">

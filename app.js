@@ -195,7 +195,8 @@
   const loadMoreBtn = document.getElementById('loadMoreBtn');
 
   const detailModal = document.getElementById('detailModal');
-  const detailHeaderNum = document.getElementById('detailHeaderNum');
+  const detailHeaderNo = document.getElementById('detailHeaderNo');
+  const detailHeaderName = document.getElementById('detailHeaderName');
   const detailBody = document.getElementById('detailBody');
   const prevPokemonBtn = document.getElementById('prevPokemonBtn');
   const nextPokemonBtn = document.getElementById('nextPokemonBtn');
@@ -787,6 +788,9 @@ Rules:
     resetFilterBtn.classList.toggle('hidden', !hasFilter);
     activeFilterDot.classList.toggle('hidden', state.genFilter === 0 && state.typeFilter === 'all');
 
+    zoomAnimSeq++;
+    clearTimeout(zoomCleanupTimer);
+    clearZoomInlineStyles(pokedexGrid);
     pokedexGrid.innerHTML = '';
     emptyState.classList.toggle('hidden', list.length > 0);
     if (list.length > 0) appendNextBatch();
@@ -818,20 +822,93 @@ Rules:
     }
   }
 
-  // iOS Photos-style Grid Density Zoom (2 cols = zoomed in / large, 3 cols = balanced, 4 cols = zoomed out / many)
+  // iOS Photos-style Smooth FLIP Grid Density Zoom (2 cols = zoomed in / large, 3 cols = balanced, 4 cols = zoomed out / many)
+  const ZOOM_ANIM_MS = 460;
+  const ZOOM_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
   let zoomToastTimer = null;
+  let zoomAnimSeq = 0;
+  let zoomCleanupTimer = null;
+  let activeZoomCards = [];
+
   function showZoomToast(cols) {
     if (!zoomToast) return;
     const desc = cols === 2 ? '확대 · 크게 보기' : cols === 4 ? '축소 · 많이 보기' : '기본 보기';
     zoomToast.textContent = `${cols}열 (${desc})`;
-    zoomToast.classList.remove('hidden');
+    zoomToast.setAttribute('aria-hidden', 'false');
+    zoomToast.classList.add('visible');
     clearTimeout(zoomToastTimer);
-    zoomToastTimer = setTimeout(() => zoomToast.classList.add('hidden'), 1100);
+    zoomToastTimer = setTimeout(() => {
+      zoomToast.classList.remove('visible');
+      zoomToast.setAttribute('aria-hidden', 'true');
+    }, 1300);
   }
 
-  function setGridCols(cols, showToast = false) {
+  function clearZoomInlineStyles(gridEl) {
+    for (const card of activeZoomCards) {
+      card.style.transition = '';
+      card.style.transform = '';
+      card.style.opacity = '';
+      card.style.willChange = '';
+      card.style.transformOrigin = '';
+    }
+    activeZoomCards = [];
+    if (gridEl) gridEl.classList.remove('is-zooming');
+  }
+
+  function setGridCols(cols, opts = false) {
+    const showToast = typeof opts === 'boolean' ? opts : Boolean(opts && opts.showToast);
+    const wantsAnim = typeof opts === 'boolean' ? opts : (!opts || opts.animate !== false);
+    const originX = (opts && typeof opts === 'object' && typeof opts.originX === 'number') ? opts.originX : null;
+    const originY = (opts && typeof opts === 'object' && typeof opts.originY === 'number') ? opts.originY : null;
+
     const clamped = Math.min(MAX_GRID_COLS, Math.max(MIN_GRID_COLS, Math.round(Number(cols) || 3)));
     const changed = clamped !== state.gridCols;
+    const activeGrid = state.activeTab === 'collection' ? collectionGrid : pokedexGrid;
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const shouldAnimate = changed && wantsAnim && !reducedMotion && activeGrid && activeGrid.children.length > 0 && (state.activeTab === 'dex' || state.activeTab === 'collection');
+
+    // Step 1 (First): Capture current live on-screen rects BEFORE clearing any in-flight FLIP or pinch transforms
+    const vh = window.innerHeight || 800;
+    const firstMap = new Map();
+    let anchorCard = null;
+    let anchorOldTop = 0;
+
+    if (shouldAnimate) {
+      const targetX = originX !== null ? originX : (window.innerWidth || 400) * 0.5;
+      const targetY = originY !== null ? originY : Math.min(240, vh * 0.28);
+      let bestAnchorDist = Infinity;
+
+      const cards = activeGrid.querySelectorAll('.poke-card');
+      for (let i = 0; i < cards.length; i++) {
+        const card = cards[i];
+        const r = card.getBoundingClientRect();
+        if (r.bottom < -460 || r.top > vh + 680) continue;
+        const cx = r.left + r.width * 0.5;
+        const cy = r.top + r.height * 0.5;
+        firstMap.set(card, { left: r.left, top: r.top, width: r.width, height: r.height, cx, cy });
+
+        // Pick anchor card closest to pinch midpoint (or top-center on button zoom)
+        if (r.bottom > 60 && r.top < vh) {
+          const d = Math.hypot(cx - targetX, cy - targetY);
+          if (d < bestAnchorDist) {
+            bestAnchorDist = d;
+            anchorCard = card;
+            anchorOldTop = r.top;
+          }
+        }
+      }
+    }
+
+    // Cancel any previous FLIP cleanup and reset inline transforms before mutating grid layout
+    clearTimeout(zoomCleanupTimer);
+    if (shouldAnimate) {
+      activeGrid.style.transition = 'none';
+      activeGrid.style.transform = '';
+      activeGrid.style.transformOrigin = '';
+      activeGrid.style.willChange = '';
+      clearZoomInlineStyles(activeGrid);
+    }
+
     state.gridCols = clamped;
     writeStorage(STORAGE_COLS, String(clamped));
 
@@ -847,10 +924,100 @@ Rules:
     if (state.activeTab === 'dex' && state.renderedCount < state.filtered.length) {
       const rem = state.renderedCount % clamped;
       if (rem !== 0) appendNextBatch(clamped - rem);
-      if (changed && document.body.offsetHeight < window.innerHeight + 300) {
+      if (changed && document.body.offsetHeight < vh + 360) {
         appendNextBatch();
       }
     }
+
+    if (!shouldAnimate || firstMap.size === 0) {
+      if (activeGrid) activeGrid.style.transition = '';
+      return;
+    }
+
+    // Step 2: Keep scrolled viewport anchored on the same Pokémon so the list never jumps away
+    if (window.scrollY >= 40 && anchorCard && firstMap.has(anchorCard)) {
+      const newAnchorTop = anchorCard.getBoundingClientRect().top;
+      const scrollDelta = newAnchorTop - anchorOldTop;
+      if (Math.abs(scrollDelta) > 1) {
+        window.scrollBy(0, scrollDelta);
+      }
+    }
+
+    // Step 3 (Last): Batch-read all final rects in one pass to prevent layout thrashing
+    const allCards = activeGrid.querySelectorAll('.poke-card');
+    const animPlan = [];
+    for (let i = 0; i < allCards.length; i++) {
+      const card = allCards[i];
+      const first = firstMap.get(card);
+      const last = card.getBoundingClientRect();
+      const inView = last.bottom >= -260 && last.top <= vh + 420;
+      if (!first && !inView) continue;
+
+      if (first) {
+        const lastCx = last.left + last.width * 0.5;
+        const lastCy = last.top + last.height * 0.5;
+        const dx = first.cx - lastCx;
+        const dy = first.cy - lastCy;
+        const s = last.width > 0 ? Math.max(0.45, Math.min(2.2, first.width / last.width)) : 1;
+        if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(s - 1) < 0.005) continue;
+        animPlan.push({ card, kind: 'move', dx, dy, s });
+      } else {
+        animPlan.push({ card, kind: 'enter' });
+      }
+    }
+
+    if (animPlan.length === 0) {
+      activeGrid.style.transition = '';
+      return;
+    }
+
+    // Step 4 (Invert): Position every card at its exact previous visual spot without transition
+    const seq = ++zoomAnimSeq;
+    activeGrid.classList.add('is-zooming');
+    activeZoomCards = animPlan.map(item => item.card);
+
+    for (let i = 0; i < animPlan.length; i++) {
+      const item = animPlan[i];
+      const st = item.card.style;
+      st.transition = 'none';
+      st.transformOrigin = 'center center';
+      if (item.kind === 'move') {
+        st.willChange = 'transform';
+        st.transform = `translate3d(${item.dx.toFixed(2)}px, ${item.dy.toFixed(2)}px, 0) scale(${item.s.toFixed(4)})`;
+      } else {
+        st.willChange = 'transform, opacity';
+        st.opacity = '0';
+        st.transform = 'translate3d(0, 24px, 0) scale(0.9)';
+      }
+    }
+
+    // Flush inverted styles so frame 0 commits before starting the GPU transition
+    void activeGrid.offsetWidth;
+    activeGrid.style.transition = '';
+
+    // Step 5 (Play): Smoothly glide all cards to their target slots over 460ms
+    requestAnimationFrame(() => {
+      if (seq !== zoomAnimSeq) return;
+      requestAnimationFrame(() => {
+        if (seq !== zoomAnimSeq) return;
+        for (let i = 0; i < animPlan.length; i++) {
+          const item = animPlan[i];
+          const st = item.card.style;
+          if (item.kind === 'move') {
+            st.transition = `transform ${ZOOM_ANIM_MS}ms ${ZOOM_EASE}`;
+            st.transform = 'translate3d(0, 0, 0) scale(1)';
+          } else {
+            st.transition = `transform ${ZOOM_ANIM_MS}ms ${ZOOM_EASE}, opacity ${Math.round(ZOOM_ANIM_MS * 0.85)}ms ease-out`;
+            st.opacity = '1';
+            st.transform = 'translate3d(0, 0, 0) scale(1)';
+          }
+        }
+        zoomCleanupTimer = setTimeout(() => {
+          if (seq !== zoomAnimSeq) return;
+          clearZoomInlineStyles(activeGrid);
+        }, ZOOM_ANIM_MS + 60);
+      });
+    });
   }
 
   function attachPinchZoom(gridEl) {
@@ -858,17 +1025,25 @@ Rules:
     let pinching = false;
     let startDist = 0;
     let pinchDidStep = false;
+    let pinchStepLockUntil = 0;
+    let pinchResetTimer = null;
     let wheelAccum = 0;
     let wheelLockUntil = 0;
 
     const touchDist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const touchMid = (t) => ({ x: (t[0].clientX + t[1].clientX) * 0.5, y: (t[0].clientY + t[1].clientY) * 0.5 });
 
     gridEl.addEventListener('touchstart', (e) => {
       if (e.touches.length === 2) {
+        clearTimeout(pinchResetTimer);
         pinching = true;
         pinchDidStep = false;
         startDist = Math.max(10, touchDist(e.touches));
+        const mid = touchMid(e.touches);
+        const rect = gridEl.getBoundingClientRect();
+        gridEl.style.transformOrigin = `${(mid.x - rect.left).toFixed(1)}px ${(mid.y - rect.top).toFixed(1)}px`;
         gridEl.style.transition = 'none';
+        gridEl.style.willChange = 'transform';
       }
     }, { passive: true });
 
@@ -876,35 +1051,64 @@ Rules:
       if (!pinching || e.touches.length !== 2) return;
       e.preventDefault();
       const curDist = Math.max(10, touchDist(e.touches));
-      const ratio = curDist / startDist;
+      const now = Date.now();
+      if (now < pinchStepLockUntil) {
+        startDist = curDist;
+        return;
+      }
 
-      // Subtle iOS Photos elastic feedback during active pinch
-      const visualScale = Math.max(0.93, Math.min(1.07, 1 + (ratio - 1) * 0.25));
+      const ratio = curDist / startDist;
+      const mid = touchMid(e.touches);
+      if (!gridEl.style.transformOrigin) {
+        const rect = gridEl.getBoundingClientRect();
+        gridEl.style.transformOrigin = `${(mid.x - rect.left).toFixed(1)}px ${(mid.y - rect.top).toFixed(1)}px`;
+        gridEl.style.transition = 'none';
+        gridEl.style.willChange = 'transform';
+      }
+      const atMin = ratio > 1 && state.gridCols <= MIN_GRID_COLS;
+      const atMax = ratio < 1 && state.gridCols >= MAX_GRID_COLS;
+
+      // Continuous iOS Photos-style elastic scale centered under the user's fingers
+      const factor = (atMin || atMax) ? 0.14 : 0.42;
+      const minS = (atMin || atMax) ? 0.95 : 0.86;
+      const maxS = (atMin || atMax) ? 1.05 : 1.16;
+      const visualScale = Math.max(minS, Math.min(maxS, 1 + (ratio - 1) * factor));
       gridEl.style.transform = `scale(${visualScale.toFixed(4)})`;
 
-      if (ratio >= 1.22) {
-        if (state.gridCols > MIN_GRID_COLS) {
-          setGridCols(state.gridCols - 1, true);
-          pinchDidStep = true;
-        }
+      if (ratio >= 1.24 && state.gridCols > MIN_GRID_COLS) {
+        setGridCols(state.gridCols - 1, { showToast: true, animate: true, originX: mid.x, originY: mid.y });
+        pinchDidStep = true;
         startDist = curDist;
-      } else if (ratio <= 0.80) {
-        if (state.gridCols < MAX_GRID_COLS) {
-          setGridCols(state.gridCols + 1, true);
-          pinchDidStep = true;
-        }
+        pinchStepLockUntil = now + ZOOM_ANIM_MS;
+      } else if (ratio <= 0.78 && state.gridCols < MAX_GRID_COLS) {
+        setGridCols(state.gridCols + 1, { showToast: true, animate: true, originX: mid.x, originY: mid.y });
+        pinchDidStep = true;
         startDist = curDist;
+        pinchStepLockUntil = now + ZOOM_ANIM_MS;
       }
     }, { passive: false });
 
     const endPinch = () => {
       if (!pinching) return;
       pinching = false;
-      gridEl.style.transition = '';
-      gridEl.style.transform = '';
+      if (gridEl.style.transform) {
+        gridEl.style.transition = `transform 360ms ${ZOOM_EASE}`;
+        gridEl.style.transform = 'scale(1)';
+        clearTimeout(pinchResetTimer);
+        pinchResetTimer = setTimeout(() => {
+          gridEl.style.transition = '';
+          gridEl.style.transform = '';
+          gridEl.style.transformOrigin = '';
+          gridEl.style.willChange = '';
+        }, 380);
+      } else {
+        gridEl.style.transition = '';
+        gridEl.style.transformOrigin = '';
+        gridEl.style.willChange = '';
+      }
       if (pinchDidStep) {
         state.justPinched = true;
-        setTimeout(() => { state.justPinched = false; }, 260);
+        setTimeout(() => { state.justPinched = false; }, 280);
       }
     };
     gridEl.addEventListener('touchend', endPinch, { passive: true });
@@ -922,13 +1126,13 @@ Rules:
       if (now < wheelLockUntil) return;
       wheelAccum += e.deltaY;
       if (wheelAccum <= -24) {
-        setGridCols(state.gridCols - 1, true);
+        setGridCols(state.gridCols - 1, { showToast: true, animate: true, originX: e.clientX, originY: e.clientY });
         wheelAccum = 0;
-        wheelLockUntil = now + 220;
+        wheelLockUntil = now + 380;
       } else if (wheelAccum >= 24) {
-        setGridCols(state.gridCols + 1, true);
+        setGridCols(state.gridCols + 1, { showToast: true, animate: true, originX: e.clientX, originY: e.clientY });
         wheelAccum = 0;
-        wheelLockUntil = now + 220;
+        wheelLockUntil = now + 380;
       }
     }, { passive: false });
   }
@@ -1039,7 +1243,8 @@ Rules:
     state.detailId = id;
     state.moveCatFilter = '전체';
 
-    detailHeaderNum.textContent = `${formatNo(p.id)} ${p.nameKo}`;
+    detailHeaderNo.textContent = formatNo(p.id);
+    detailHeaderName.textContent = p.nameKo;
     prevPokemonBtn.disabled = id <= 1;
     nextPokemonBtn.disabled = id >= state.catalog.length;
     updateDetailCollectionButtons(id);
