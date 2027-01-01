@@ -37,18 +37,30 @@
     <!-- TAB 1: POKÉDEX (1,025종 전국 도감)                                    -->
     <!-- =================================================================== -->
     <section id="view-dex" class="app-view active" aria-label="전국 도감">
-      <header class="sticky-nav">
-        <div class="container nav-inner">
-          <div class="nav-top-row">
-            <button id="brandResetBtn" type="button" class="brand-btn">
-              <img src="./icons/icon-192.png" alt="" class="nav-app-icon" />
-              <div class="brand-text">
+      <header class="sticky-nav dex-sticky-nav">
+        <div class="container nav-inner dex-nav-inner">
+          <div class="nav-top-row dex-top-row">
+            <div class="dex-brand-group">
+              <button id="brandResetBtn" type="button" class="brand-btn">
+                <img src="./icons/icon-192.png" alt="" class="nav-app-icon" />
                 <h1 class="brand-title">포켓몬 도감</h1>
-                <span class="brand-sub">1~9세대 1,025종 · 공식 일러스트</span>
-              </div>
-            </button>
+              </button>
+              <span class="result-count-pill"><strong id="resultCount">1,025</strong>마리</span>
+              <button id="resetFilterBtn" type="button" class="text-link hidden">초기화</button>
+            </div>
             <div class="nav-right-actions">
-              <button id="randomBtn" type="button" class="btn btn-sm btn-ghost" title="랜덤 포켓몬" aria-label="랜덤 포켓몬">
+              <label class="sort-wrap">
+                <select id="sortSelect" aria-label="정렬 기준">
+                  <option value="relevance">문장 관련도순</option>
+                  <option value="id-asc" selected>도감번호순</option>
+                  <option value="id-desc">번호 역순</option>
+                  <option value="name-asc">가나다순</option>
+                  <option value="total-desc">종족값 높은순</option>
+                  <option value="height-desc">키 큰순</option>
+                  <option value="weight-desc">몸무게순</option>
+                </select>
+              </label>
+              <button id="randomBtn" type="button" class="btn btn-icon-sm btn-ghost" title="랜덤 포켓몬" aria-label="랜덤 포켓몬">
                 <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>
                 </svg>
@@ -92,7 +104,7 @@
         </div>
       </header>
 
-      <div class="container view-body">
+      <div class="container view-body dex-view-body">
         <!-- Sentence Search Analysis & Optional Gemini AI Semantic Bar -->
         <div id="sentenceBar" class="sentence-bar hidden">
           <div class="sentence-bar-top">
@@ -103,31 +115,6 @@
             <button id="aiSentenceBtn" type="button" class="btn btn-sm btn-outline">✨ AI 정밀 해석</button>
           </div>
           <div id="aiSentenceResult" class="ai-sentence-note hidden"></div>
-        </div>
-
-        <div class="toolbar">
-          <div class="toolbar-left">
-            <span class="result-count"><strong id="resultCount">1,025</strong>마리</span>
-            <button id="resetFilterBtn" type="button" class="text-link hidden">초기화</button>
-          </div>
-          <div class="toolbar-right">
-            <div class="zoom-stepper" role="group" aria-label="목록 확대 및 축소 (핀치 줌 지원)">
-              <button id="zoomOutBtn" type="button" class="zoom-btn" title="축소 (한 줄에 더 많이 보기)" aria-label="목록 축소">−</button>
-              <span id="zoomColsLabel" class="zoom-label">3열</span>
-              <button id="zoomInBtn" type="button" class="zoom-btn" title="확대 (사진 크게 보기)" aria-label="목록 확대">+</button>
-            </div>
-            <label class="sort-wrap">
-              <select id="sortSelect" aria-label="정렬 기준">
-                <option value="relevance">문장 관련도순</option>
-                <option value="id-asc" selected>도감번호순</option>
-                <option value="id-desc">번호 역순</option>
-                <option value="name-asc">가나다순</option>
-                <option value="total-desc">종족값 높은순</option>
-                <option value="height-desc">키 큰순</option>
-                <option value="weight-desc">몸무게순</option>
-              </select>
-            </label>
-          </div>
         </div>
 
         <div id="catalogLoader" class="catalog-loader">

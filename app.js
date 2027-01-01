@@ -121,7 +121,7 @@
   // 2. APP STATE
   // =========================================================================
   const MIN_GRID_COLS = 2;
-  const MAX_GRID_COLS = 4;
+  const MAX_GRID_COLS = 5;
   const state = {
     catalog: [],
     catalogMap: new Map(),
@@ -183,9 +183,6 @@
   const typeFilterList = document.getElementById('typeFilterList');
   const resultCount = document.getElementById('resultCount');
   const resetFilterBtn = document.getElementById('resetFilterBtn');
-  const zoomOutBtn = document.getElementById('zoomOutBtn');
-  const zoomInBtn = document.getElementById('zoomInBtn');
-  const zoomColsLabel = document.getElementById('zoomColsLabel');
   const zoomToast = document.getElementById('zoomToast');
   const sortSelect = document.getElementById('sortSelect');
   const catalogLoader = document.getElementById('catalogLoader');
@@ -822,8 +819,8 @@ Rules:
     }
   }
 
-  // iOS Photos-style Smooth FLIP Grid Density Zoom (2 cols = zoomed in / large, 3 cols = balanced, 4 cols = zoomed out / many)
-  const ZOOM_ANIM_MS = 460;
+  // iOS Photos-style Continuous Smooth FLIP Grid Density Zoom (2 / 3 / 4 / 5 columns)
+  const ZOOM_ANIM_MS = 440;
   const ZOOM_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
   let zoomToastTimer = null;
   let zoomAnimSeq = 0;
@@ -832,7 +829,10 @@ Rules:
 
   function showZoomToast(cols) {
     if (!zoomToast) return;
-    const desc = cols === 2 ? '확대 · 크게 보기' : cols === 4 ? '축소 · 많이 보기' : '기본 보기';
+    const desc = cols === 2 ? '확대 · 크게 보기'
+      : cols === 3 ? '보통 보기'
+      : cols === 4 ? '축소 · 많이 보기'
+      : '최대 축소 · 한눈에 보기';
     zoomToast.textContent = `${cols}열 (${desc})`;
     zoomToast.setAttribute('aria-hidden', 'false');
     zoomToast.classList.add('visible');
@@ -840,7 +840,7 @@ Rules:
     zoomToastTimer = setTimeout(() => {
       zoomToast.classList.remove('visible');
       zoomToast.setAttribute('aria-hidden', 'true');
-    }, 1300);
+    }, 1250);
   }
 
   function clearZoomInlineStyles(gridEl) {
@@ -860,6 +860,7 @@ Rules:
     const wantsAnim = typeof opts === 'boolean' ? opts : (!opts || opts.animate !== false);
     const originX = (opts && typeof opts === 'object' && typeof opts.originX === 'number') ? opts.originX : null;
     const originY = (opts && typeof opts === 'object' && typeof opts.originY === 'number') ? opts.originY : null;
+    const animMs = (opts && typeof opts === 'object' && typeof opts.duration === 'number') ? opts.duration : ZOOM_ANIM_MS;
 
     const clamped = Math.min(MAX_GRID_COLS, Math.max(MIN_GRID_COLS, Math.round(Number(cols) || 3)));
     const changed = clamped !== state.gridCols;
@@ -869,26 +870,28 @@ Rules:
 
     // Step 1 (First): Capture current live on-screen rects BEFORE clearing any in-flight FLIP or pinch transforms
     const vh = window.innerHeight || 800;
+    const stickyHeader = document.querySelector(`#view-${state.activeTab} .sticky-nav`);
+    const headerH = stickyHeader ? stickyHeader.getBoundingClientRect().height : 84;
     const firstMap = new Map();
     let anchorCard = null;
     let anchorOldTop = 0;
 
     if (shouldAnimate) {
       const targetX = originX !== null ? originX : (window.innerWidth || 400) * 0.5;
-      const targetY = originY !== null ? originY : Math.min(240, vh * 0.28);
+      const targetY = originY !== null ? originY : headerH + Math.min(120, vh * 0.16);
       let bestAnchorDist = Infinity;
 
       const cards = activeGrid.querySelectorAll('.poke-card');
       for (let i = 0; i < cards.length; i++) {
         const card = cards[i];
         const r = card.getBoundingClientRect();
-        if (r.bottom < -460 || r.top > vh + 680) continue;
+        if (r.bottom < -460 || r.top > vh + 720) continue;
         const cx = r.left + r.width * 0.5;
         const cy = r.top + r.height * 0.5;
         firstMap.set(card, { left: r.left, top: r.top, width: r.width, height: r.height, cx, cy });
 
-        // Pick anchor card closest to pinch midpoint (or top-center on button zoom)
-        if (r.bottom > 60 && r.top < vh) {
+        // Pick anchor card closest to pinch midpoint (or top-center below sticky header)
+        if (r.bottom > headerH && r.top < vh) {
           const d = Math.hypot(cx - targetX, cy - targetY);
           if (d < bestAnchorDist) {
             bestAnchorDist = d;
@@ -914,18 +917,17 @@ Rules:
 
     pokedexGrid.dataset.cols = String(clamped);
     collectionGrid.dataset.cols = String(clamped);
-    if (zoomColsLabel) zoomColsLabel.textContent = `${clamped}열`;
-    if (zoomInBtn) zoomInBtn.disabled = clamped <= MIN_GRID_COLS;
-    if (zoomOutBtn) zoomOutBtn.disabled = clamped >= MAX_GRID_COLS;
 
     if (showToast) showZoomToast(clamped);
 
-    // Ensure complete rows & fill viewport when zooming out on Pokédex tab
+    // Ensure complete rows & fill viewport cleanly when zooming out (especially toward 4-5 cols)
     if (state.activeTab === 'dex' && state.renderedCount < state.filtered.length) {
       const rem = state.renderedCount % clamped;
       if (rem !== 0) appendNextBatch(clamped - rem);
-      if (changed && document.body.offsetHeight < vh + 360) {
+      let fillLoops = 0;
+      while (changed && state.renderedCount < state.filtered.length && document.body.offsetHeight < vh + 420 && fillLoops < 2) {
         appendNextBatch();
+        fillLoops++;
       }
     }
 
@@ -935,7 +937,7 @@ Rules:
     }
 
     // Step 2: Keep scrolled viewport anchored on the same Pokémon so the list never jumps away
-    if (window.scrollY >= 40 && anchorCard && firstMap.has(anchorCard)) {
+    if (window.scrollY >= 36 && anchorCard && firstMap.has(anchorCard)) {
       const newAnchorTop = anchorCard.getBoundingClientRect().top;
       const scrollDelta = newAnchorTop - anchorOldTop;
       if (Math.abs(scrollDelta) > 1) {
@@ -958,7 +960,7 @@ Rules:
         const lastCy = last.top + last.height * 0.5;
         const dx = first.cx - lastCx;
         const dy = first.cy - lastCy;
-        const s = last.width > 0 ? Math.max(0.45, Math.min(2.2, first.width / last.width)) : 1;
+        const s = last.width > 0 ? Math.max(0.4, Math.min(2.5, first.width / last.width)) : 1;
         if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(s - 1) < 0.005) continue;
         animPlan.push({ card, kind: 'move', dx, dy, s });
       } else {
@@ -987,7 +989,7 @@ Rules:
       } else {
         st.willChange = 'transform, opacity';
         st.opacity = '0';
-        st.transform = 'translate3d(0, 24px, 0) scale(0.9)';
+        st.transform = 'translate3d(0, 22px, 0) scale(0.9)';
       }
     }
 
@@ -995,7 +997,7 @@ Rules:
     void activeGrid.offsetWidth;
     activeGrid.style.transition = '';
 
-    // Step 5 (Play): Smoothly glide all cards to their target slots over 460ms
+    // Step 5 (Play): Smoothly glide all cards to their target slots
     requestAnimationFrame(() => {
       if (seq !== zoomAnimSeq) return;
       requestAnimationFrame(() => {
@@ -1004,10 +1006,10 @@ Rules:
           const item = animPlan[i];
           const st = item.card.style;
           if (item.kind === 'move') {
-            st.transition = `transform ${ZOOM_ANIM_MS}ms ${ZOOM_EASE}`;
+            st.transition = `transform ${animMs}ms ${ZOOM_EASE}`;
             st.transform = 'translate3d(0, 0, 0) scale(1)';
           } else {
-            st.transition = `transform ${ZOOM_ANIM_MS}ms ${ZOOM_EASE}, opacity ${Math.round(ZOOM_ANIM_MS * 0.85)}ms ease-out`;
+            st.transition = `transform ${animMs}ms ${ZOOM_EASE}, opacity ${Math.round(animMs * 0.85)}ms ease-out`;
             st.opacity = '1';
             st.transform = 'translate3d(0, 0, 0) scale(1)';
           }
@@ -1015,17 +1017,19 @@ Rules:
         zoomCleanupTimer = setTimeout(() => {
           if (seq !== zoomAnimSeq) return;
           clearZoomInlineStyles(activeGrid);
-        }, ZOOM_ANIM_MS + 60);
+        }, animMs + 60);
       });
     });
   }
 
   function attachPinchZoom(gridEl) {
     if (!gridEl) return;
+    // Continuous zero-lock multi-step pinch: 1.18x per step => full 2 <-> 5 sweep in one natural pinch
+    const STEP_RATIO = 1.18;
+    const STEP_LOG = Math.log(STEP_RATIO);
     let pinching = false;
-    let startDist = 0;
+    let lastStepDist = 0;
     let pinchDidStep = false;
-    let pinchStepLockUntil = 0;
     let pinchResetTimer = null;
     let wheelAccum = 0;
     let wheelLockUntil = 0;
@@ -1038,7 +1042,7 @@ Rules:
         clearTimeout(pinchResetTimer);
         pinching = true;
         pinchDidStep = false;
-        startDist = Math.max(10, touchDist(e.touches));
+        lastStepDist = Math.max(12, touchDist(e.touches));
         const mid = touchMid(e.touches);
         const rect = gridEl.getBoundingClientRect();
         gridEl.style.transformOrigin = `${(mid.x - rect.left).toFixed(1)}px ${(mid.y - rect.top).toFixed(1)}px`;
@@ -1048,51 +1052,58 @@ Rules:
     }, { passive: true });
 
     gridEl.addEventListener('touchmove', (e) => {
-      if (!pinching || e.touches.length !== 2) return;
+      if (e.touches.length !== 2) return;
       e.preventDefault();
-      const curDist = Math.max(10, touchDist(e.touches));
-      const now = Date.now();
-      if (now < pinchStepLockUntil) {
-        startDist = curDist;
-        return;
-      }
-
-      const ratio = curDist / startDist;
+      const curDist = Math.max(12, touchDist(e.touches));
       const mid = touchMid(e.touches);
-      if (!gridEl.style.transformOrigin) {
+      if (!pinching) {
+        clearTimeout(pinchResetTimer);
+        pinching = true;
+        pinchDidStep = false;
+        lastStepDist = curDist;
         const rect = gridEl.getBoundingClientRect();
         gridEl.style.transformOrigin = `${(mid.x - rect.left).toFixed(1)}px ${(mid.y - rect.top).toFixed(1)}px`;
         gridEl.style.transition = 'none';
         gridEl.style.willChange = 'transform';
+        return;
       }
-      const atMin = ratio > 1 && state.gridCols <= MIN_GRID_COLS;
-      const atMax = ratio < 1 && state.gridCols >= MAX_GRID_COLS;
+      const logRatio = Math.log(curDist / lastStepDist);
 
-      // Continuous iOS Photos-style elastic scale centered under the user's fingers
-      const factor = (atMin || atMax) ? 0.14 : 0.42;
-      const minS = (atMin || atMax) ? 0.95 : 0.86;
-      const maxS = (atMin || atMax) ? 1.05 : 1.16;
-      const visualScale = Math.max(minS, Math.min(maxS, 1 + (ratio - 1) * factor));
-      gridEl.style.transform = `scale(${visualScale.toFixed(4)})`;
+      if (logRatio >= STEP_LOG && state.gridCols > MIN_GRID_COLS) {
+        const steps = Math.min(state.gridCols - MIN_GRID_COLS, Math.floor(logRatio / STEP_LOG));
+        setGridCols(state.gridCols - steps, { showToast: true, animate: true, originX: mid.x, originY: mid.y, duration: 360 });
+        pinchDidStep = true;
+        lastStepDist = curDist;
+      } else if (logRatio <= -STEP_LOG && state.gridCols < MAX_GRID_COLS) {
+        const steps = Math.min(MAX_GRID_COLS - state.gridCols, Math.floor(-logRatio / STEP_LOG));
+        setGridCols(state.gridCols + steps, { showToast: true, animate: true, originX: mid.x, originY: mid.y, duration: 360 });
+        pinchDidStep = true;
+        lastStepDist = curDist;
+      } else {
+        // Continuous 1:1 elastic feedback between steps + soft boundary clamp so reversal is instant
+        const atMin = logRatio > 0 && state.gridCols <= MIN_GRID_COLS;
+        const atMax = logRatio < 0 && state.gridCols >= MAX_GRID_COLS;
+        if (atMin && logRatio > STEP_LOG * 0.25) lastStepDist = curDist / Math.exp(STEP_LOG * 0.25);
+        if (atMax && logRatio < -STEP_LOG * 0.25) lastStepDist = curDist / Math.exp(-STEP_LOG * 0.25);
 
-      if (ratio >= 1.24 && state.gridCols > MIN_GRID_COLS) {
-        setGridCols(state.gridCols - 1, { showToast: true, animate: true, originX: mid.x, originY: mid.y });
-        pinchDidStep = true;
-        startDist = curDist;
-        pinchStepLockUntil = now + ZOOM_ANIM_MS;
-      } else if (ratio <= 0.78 && state.gridCols < MAX_GRID_COLS) {
-        setGridCols(state.gridCols + 1, { showToast: true, animate: true, originX: mid.x, originY: mid.y });
-        pinchDidStep = true;
-        startDist = curDist;
-        pinchStepLockUntil = now + ZOOM_ANIM_MS;
+        const clampedLog = Math.log(curDist / lastStepDist);
+        const scalePow = (atMin || atMax) ? 0.22 : 0.65;
+        const liveScale = Math.max(0.88, Math.min(1.13, Math.exp(clampedLog * scalePow)));
+        if (!gridEl.style.transformOrigin) {
+          const rect = gridEl.getBoundingClientRect();
+          gridEl.style.transformOrigin = `${(mid.x - rect.left).toFixed(1)}px ${(mid.y - rect.top).toFixed(1)}px`;
+        }
+        gridEl.style.transition = 'none';
+        gridEl.style.willChange = 'transform';
+        gridEl.style.transform = `scale(${liveScale.toFixed(4)})`;
       }
     }, { passive: false });
 
-    const endPinch = () => {
-      if (!pinching) return;
+    const endPinch = (e) => {
+      if (!pinching || (e && e.touches && e.touches.length >= 2)) return;
       pinching = false;
       if (gridEl.style.transform) {
-        gridEl.style.transition = `transform 360ms ${ZOOM_EASE}`;
+        gridEl.style.transition = `transform 340ms ${ZOOM_EASE}`;
         gridEl.style.transform = 'scale(1)';
         clearTimeout(pinchResetTimer);
         pinchResetTimer = setTimeout(() => {
@@ -1100,7 +1111,7 @@ Rules:
           gridEl.style.transform = '';
           gridEl.style.transformOrigin = '';
           gridEl.style.willChange = '';
-        }, 380);
+        }, 360);
       } else {
         gridEl.style.transition = '';
         gridEl.style.transformOrigin = '';
@@ -1118,21 +1129,21 @@ Rules:
     gridEl.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
     gridEl.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
 
-    // Desktop trackpad pinch / Ctrl + Mouse Wheel zoom
+    // Desktop trackpad pinch / Ctrl + Mouse Wheel continuous 2 <-> 5 zoom
     gridEl.addEventListener('wheel', (e) => {
       if (!e.ctrlKey) return;
       e.preventDefault();
       const now = Date.now();
       if (now < wheelLockUntil) return;
       wheelAccum += e.deltaY;
-      if (wheelAccum <= -24) {
-        setGridCols(state.gridCols - 1, { showToast: true, animate: true, originX: e.clientX, originY: e.clientY });
+      if (wheelAccum <= -28) {
+        setGridCols(state.gridCols - 1, { showToast: true, animate: true, originX: e.clientX, originY: e.clientY, duration: 380 });
         wheelAccum = 0;
-        wheelLockUntil = now + 380;
-      } else if (wheelAccum >= 24) {
-        setGridCols(state.gridCols + 1, { showToast: true, animate: true, originX: e.clientX, originY: e.clientY });
+        wheelLockUntil = now + 130;
+      } else if (wheelAccum >= 28) {
+        setGridCols(state.gridCols + 1, { showToast: true, animate: true, originX: e.clientX, originY: e.clientY, duration: 380 });
         wheelAccum = 0;
-        wheelLockUntil = now + 380;
+        wheelLockUntil = now + 130;
       }
     }, { passive: false });
   }
@@ -1872,8 +1883,6 @@ Top 3 most likely Pokémon ranked by confidence (0.0-1.0). "id" MUST be official
     applyFilters(); searchInput.focus();
   });
   aiSentenceBtn.addEventListener('click', runGeminiSentenceSearch);
-  zoomInBtn.addEventListener('click', () => setGridCols(state.gridCols - 1, true));
-  zoomOutBtn.addEventListener('click', () => setGridCols(state.gridCols + 1, true));
   sortSelect.addEventListener('change', () => {
     state.sortBy = sortSelect.value;
     state.userPinnedSort = true;

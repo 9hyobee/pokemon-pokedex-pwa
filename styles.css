@@ -16,7 +16,7 @@
   --radius-sm: 10px;
   --radius-md: 16px;
   --radius-lg: 22px;
-  --tabbar-h: 64px;
+  --tabbar-h: 48px;
 }
 
 [data-theme="dark"] {
@@ -64,9 +64,13 @@ button, input, select { font-family: inherit; color: inherit; }
   padding: 0 14px;
 }
 
+@media (max-width: 520px) {
+  .container { padding: 0 10px; }
+}
+
 .ios-app {
   min-height: 100dvh;
-  padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 14px);
+  padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 10px);
 }
 
 .app-view { display: none; }
@@ -130,44 +134,81 @@ button, input, select { font-family: inherit; color: inherit; }
   gap: 9px;
 }
 
+/* Ultra-Compact Sticky Pokédex Header (keeps title, count, sort, and search pinned while maximizing visible rows) */
+.dex-nav-inner {
+  padding-top: 7px;
+  padding-bottom: 7px;
+  gap: 6px;
+}
+
 .nav-top-row, .view-title-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+}
+
+.dex-brand-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
 }
 
 .brand-btn {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
   background: none;
   border: none;
   padding: 0;
   cursor: pointer;
   text-align: left;
+  flex-shrink: 0;
 }
 
 .nav-app-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
   box-shadow: var(--shadow-sm);
+  flex-shrink: 0;
 }
 
-.brand-text { display: flex; flex-direction: column; }
 .brand-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 900;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.03em;
   line-height: 1.15;
+  white-space: nowrap;
 }
-.brand-sub { font-size: 11.5px; color: var(--text-muted); }
+
+.result-count-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 7px;
+  line-height: 1.3;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.result-count-pill strong {
+  color: var(--text);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  margin-right: 1px;
+}
 
 .view-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 900;
   letter-spacing: -0.025em;
   line-height: 1.2;
@@ -177,14 +218,15 @@ button, input, select { font-family: inherit; color: inherit; }
 .nav-right-actions {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
 /* Search Row */
 .search-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .search-box {
@@ -194,12 +236,12 @@ button, input, select { font-family: inherit; color: inherit; }
 
 .search-box input {
   width: 100%;
-  height: 40px;
-  padding: 0 34px 0 38px;
-  border-radius: 12px;
+  height: 34px;
+  padding: 0 30px 0 34px;
+  border-radius: 10px;
   border: 1.5px solid var(--border);
   background: var(--surface-alt);
-  font-size: 14px;
+  font-size: 13.5px;
   -webkit-appearance: none;
 }
 
@@ -212,39 +254,41 @@ button, input, select { font-family: inherit; color: inherit; }
 
 .search-icon {
   position: absolute;
-  left: 12px;
+  left: 10px;
   top: 50%;
   transform: translateY(-50%);
-  width: 17px;
-  height: 17px;
+  width: 15px;
+  height: 15px;
   color: var(--text-muted);
   pointer-events: none;
 }
 
 .clear-btn {
   position: absolute;
-  right: 9px;
+  right: 7px;
   top: 50%;
   transform: translateY(-50%);
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   border: none;
   background: var(--border-strong);
   color: var(--surface);
-  font-size: 11px;
+  font-size: 10.5px;
   cursor: pointer;
 }
 
 .filter-toggle-btn {
-  height: 40px;
-  padding: 0 13px;
+  height: 34px;
+  padding: 0 11px;
+  font-size: 12.5px;
+  border-radius: 10px;
   position: relative;
 }
 
 .filter-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--accent);
 }
@@ -252,7 +296,7 @@ button, input, select { font-family: inherit; color: inherit; }
 .filter-drawer {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 @media (max-width: 720px) {
@@ -267,25 +311,25 @@ button, input, select { font-family: inherit; color: inherit; }
 .filter-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
 }
 
 .filter-label {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   color: var(--text-muted);
-  width: 28px;
+  width: 26px;
   flex-shrink: 0;
 }
 
 .chip-scroll {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 2px 0;
+  padding: 1px 0;
 }
 .chip-scroll::-webkit-scrollbar { display: none; }
 
@@ -294,8 +338,8 @@ button, input, select { font-family: inherit; color: inherit; }
   background: var(--surface);
   color: var(--text-muted);
   border-radius: 999px;
-  padding: 5px 12px;
-  font-size: 12.5px;
+  padding: 4px 10px;
+  font-size: 12px;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -327,6 +371,8 @@ button, input, select { font-family: inherit; color: inherit; }
 .btn:active { transform: scale(0.97); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn-sm { height: 34px; padding: 0 11px; font-size: 12.5px; border-radius: 10px; }
+.btn-icon-sm { width: 30px; height: 30px; padding: 0; border-radius: 9px; }
+.btn-icon-sm .icon { width: 15px; height: 15px; }
 .btn-block { width: 100%; }
 .btn-primary { background: var(--accent); color: #ffffff; }
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
@@ -334,78 +380,26 @@ button, input, select { font-family: inherit; color: inherit; }
 .btn-outline { background: var(--surface); border-color: var(--border); color: var(--text); }
 .icon { width: 17px; height: 17px; flex-shrink: 0; }
 
-/* View Body & Toolbar */
-.view-body { padding-top: 14px; padding-bottom: 24px; }
+/* View Body */
+.view-body { padding-top: 12px; padding-bottom: 20px; }
+.dex-view-body { padding-top: 8px; padding-bottom: 16px; }
 .camera-page-stack { display: flex; flex-direction: column; gap: 14px; }
 
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-
-.toolbar-left { display: flex; align-items: center; gap: 10px; }
-.toolbar-right { display: flex; align-items: center; gap: 8px; }
-.result-count { font-size: 13.5px; color: var(--text-muted); }
-.result-count strong { color: var(--text); font-weight: 800; font-variant-numeric: tabular-nums; }
-.text-link { background: none; border: none; padding: 0; color: var(--accent); font-size: 13px; font-weight: 700; cursor: pointer; }
-
-/* iOS Photos-style Grid Zoom Controls */
-.zoom-stepper {
-  display: inline-flex;
-  align-items: center;
-  height: 34px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-.zoom-btn {
-  width: 30px;
-  height: 100%;
-  border: none;
-  background: transparent;
-  font-size: 16px;
-  font-weight: 800;
-  line-height: 1;
-  color: var(--text);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.zoom-btn:hover:not(:disabled) { background: var(--surface-alt); }
-.zoom-btn:disabled { opacity: 0.3; cursor: not-allowed; }
-
-.zoom-label {
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--text-muted);
-  padding: 0 5px;
-  min-width: 30px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  border-left: 1px solid var(--border);
-  border-right: 1px solid var(--border);
-}
+.text-link { background: none; border: none; padding: 0; color: var(--accent); font-size: 12px; font-weight: 800; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
 
 .zoom-toast {
   position: fixed;
-  top: calc(76px + env(safe-area-inset-top, 0px));
+  top: calc(92px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%) translateY(-8px) scale(0.92);
   opacity: 0;
   visibility: hidden;
   z-index: 90;
-  padding: 7px 15px;
+  padding: 6px 14px;
   border-radius: 999px;
   background: rgba(18, 22, 32, 0.86);
   color: #ffffff;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 800;
   letter-spacing: -0.01em;
   box-shadow: var(--shadow-md);
@@ -422,17 +416,26 @@ button, input, select { font-family: inherit; color: inherit; }
 }
 
 .sort-wrap select, .scan-gen-wrap select {
-  height: 34px;
-  padding: 0 10px;
-  border-radius: 10px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--surface);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text);
 }
 
-/* Pokédex Grid Cards — iOS Photos-style Smooth FLIP Pinch Zoom (2 / 3 / 4 columns) */
+@media (max-width: 400px) {
+  .dex-brand-group { gap: 4px; }
+  .brand-btn { gap: 5px; }
+  .nav-app-icon { width: 22px; height: 22px; }
+  .brand-title { font-size: 14.5px; }
+  .result-count-pill { font-size: 10.5px; padding: 2px 6px; }
+  .dex-sticky-nav .sort-wrap select { max-width: 106px; padding: 0 5px; font-size: 11.5px; }
+}
+
+/* Pokédex Grid Cards — iOS Photos-style Continuous FLIP Pinch Zoom (2 / 3 / 4 / 5 columns) */
 .pokedex-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -448,12 +451,12 @@ button, input, select { font-family: inherit; color: inherit; }
 
 .pokedex-grid[data-cols="2"] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .pokedex-grid[data-cols="3"] {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
 .pokedex-grid[data-cols="4"] {
@@ -461,10 +464,16 @@ button, input, select { font-family: inherit; color: inherit; }
   gap: 6px;
 }
 
+.pokedex-grid[data-cols="5"] {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
 @media (min-width: 760px) {
   .pokedex-grid[data-cols="2"] { gap: 18px; }
   .pokedex-grid[data-cols="3"] { gap: 14px; }
   .pokedex-grid[data-cols="4"] { gap: 11px; }
+  .pokedex-grid[data-cols="5"] { gap: 9px; }
 }
 
 .poke-card {
@@ -579,6 +588,30 @@ button, input, select { font-family: inherit; color: inherit; }
   .pokedex-grid[data-cols="4"] .card-name { font-size: 11px; }
   .pokedex-grid[data-cols="4"] .type-row { gap: 2px; }
   .pokedex-grid[data-cols="4"] .type-pill { padding: 1.5px 4.5px; font-size: 9.2px; }
+}
+
+/* Density Overrides: 5-col (Ultra-Compact iPhone Photos Library) */
+.pokedex-grid[data-cols="5"] .poke-card { border-radius: 10px; }
+.pokedex-grid[data-cols="5"] .card-art-wrap { padding: 5px; }
+.pokedex-grid[data-cols="5"] .card-gen-tag { display: none; }
+.pokedex-grid[data-cols="5"] .card-badges { top: 3px; left: 3px; right: 3px; }
+.pokedex-grid[data-cols="5"] .card-status-icons { font-size: 9px; }
+.pokedex-grid[data-cols="5"] .card-info { padding: 4px 4px 6px; gap: 1px; align-items: center; text-align: center; }
+.pokedex-grid[data-cols="5"] .card-num { font-size: 9px; line-height: 1.1; }
+.pokedex-grid[data-cols="5"] .card-name { font-size: 11px; line-height: 1.18; max-width: 100%; }
+.pokedex-grid[data-cols="5"] .card-name-en { display: none; }
+.pokedex-grid[data-cols="5"] .type-row { gap: 2px; margin-top: 2px; justify-content: center; }
+.pokedex-grid[data-cols="5"] .type-pill { padding: 1px 4.5px; font-size: 9px; }
+.pokedex-grid[data-cols="5"] .card-match-pills { display: none; }
+.pokedex-grid[data-cols="5"] .card-match-snippet { display: none; }
+
+@media (max-width: 600px) {
+  .pokedex-grid[data-cols="5"] .poke-card { border-radius: 9px; }
+  .pokedex-grid[data-cols="5"] .card-art-wrap { padding: 4px; }
+  .pokedex-grid[data-cols="5"] .card-info { padding: 3px 2px 5px; }
+  .pokedex-grid[data-cols="5"] .card-num { font-size: 8.5px; }
+  .pokedex-grid[data-cols="5"] .card-name { font-size: 10px; }
+  .pokedex-grid[data-cols="5"] .type-row { display: none; }
 }
 
 /* Card Panel */
@@ -860,18 +893,20 @@ button, input, select { font-family: inherit; color: inherit; }
   border: none;
   background: none;
   height: 100%;
+  padding: 2px 0 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 1.5px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
+  line-height: 1.15;
   cursor: pointer;
 }
 .tab-item.active { color: var(--accent); }
-.tab-icon { width: 23px; height: 23px; }
+.tab-icon { width: 19px; height: 19px; }
 
 /* Detail Sheet Modal (iOS Slide-Up Sheet) */
 .modal-backdrop {
