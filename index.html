@@ -48,13 +48,6 @@
               </div>
             </button>
             <div class="nav-right-actions">
-              <button id="quickCameraBtn" type="button" class="btn btn-sm btn-primary" title="AI 사진 검색">
-                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 8.5A2.5 2.5 0 0 1 5.5 6h2l1.4-2h6.2l1.4 2h2A2.5 2.5 0 0 1 21 8.5v9A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5v-9Z"/>
-                  <circle cx="12" cy="13" r="3.5"/>
-                </svg>
-                <span>AI 카메라</span>
-              </button>
               <button id="randomBtn" type="button" class="btn btn-sm btn-ghost" title="랜덤 포켓몬" aria-label="랜덤 포켓몬">
                 <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>
@@ -74,7 +67,7 @@
                 type="search"
                 enterkeyhint="search"
                 autocomplete="off"
-                placeholder="이름, 초성(ㅍㅋㅊ), 설명 문장(노란 전기 쥐) 검색"
+                placeholder="이름, 초성(ㅍㅋㅊ), 설명 문장 검색"
                 aria-label="포켓몬 이름, 번호, 또는 설명 문장 검색"
               />
               <button id="clearSearchBtn" type="button" class="clear-btn hidden" aria-label="검색어 지우기">✕</button>
@@ -83,19 +76,6 @@
               <span>필터</span>
               <span id="activeFilterDot" class="filter-dot hidden"></span>
             </button>
-          </div>
-
-          <!-- Quick Descriptive Sentence Examples -->
-          <div id="exampleQueryBar" class="example-query-bar">
-            <span class="example-label">문장 예시</span>
-            <div class="chip-scroll" id="exampleChipList">
-              <button type="button" class="example-chip" data-q="꼬리에 불이 붙어있는 주황색 도롱뇽">꼬리에 불이 붙은 도롱뇽</button>
-              <button type="button" class="example-chip" data-q="볼에 전기 주머니가 있는 노란 쥐">볼에 전기 주머니가 있는 노란 쥐</button>
-              <button type="button" class="example-chip" data-q="노래를 불러서 잠들게 하는 분홍색 풍선">노래로 잠재우는 분홍 풍선</button>
-              <button type="button" class="example-chip" data-q="물을 압축해서 수리검을 던지는 개구리 닌자">수리검 던지는 개구리 닌자</button>
-              <button type="button" class="example-chip" data-q="피카츄를 흉내 내서 천을 뒤집어쓰고 있는 고스트">피카츄 흉내내는 고스트</button>
-              <button type="button" class="example-chip" data-q="하루에 400kg 먹고 계속 자는 뚱뚱한 포켓몬">400kg 먹고 계속 자는 포켓몬</button>
-            </div>
           </div>
 
           <!-- Collapsible on mobile / always clean on desktop -->
@@ -130,17 +110,24 @@
             <span class="result-count"><strong id="resultCount">1,025</strong>마리</span>
             <button id="resetFilterBtn" type="button" class="text-link hidden">초기화</button>
           </div>
-          <label class="sort-wrap">
-            <select id="sortSelect" aria-label="정렬 기준">
-              <option value="relevance">문장 관련도순</option>
-              <option value="id-asc" selected>도감번호순</option>
-              <option value="id-desc">번호 역순</option>
-              <option value="name-asc">가나다순</option>
-              <option value="total-desc">종족값 높은순</option>
-              <option value="height-desc">키 큰순</option>
-              <option value="weight-desc">몸무게순</option>
-            </select>
-          </label>
+          <div class="toolbar-right">
+            <div class="zoom-stepper" role="group" aria-label="목록 확대 및 축소 (핀치 줌 지원)">
+              <button id="zoomOutBtn" type="button" class="zoom-btn" title="축소 (한 줄에 더 많이 보기)" aria-label="목록 축소">−</button>
+              <span id="zoomColsLabel" class="zoom-label">3열</span>
+              <button id="zoomInBtn" type="button" class="zoom-btn" title="확대 (사진 크게 보기)" aria-label="목록 확대">+</button>
+            </div>
+            <label class="sort-wrap">
+              <select id="sortSelect" aria-label="정렬 기준">
+                <option value="relevance">문장 관련도순</option>
+                <option value="id-asc" selected>도감번호순</option>
+                <option value="id-desc">번호 역순</option>
+                <option value="name-asc">가나다순</option>
+                <option value="total-desc">종족값 높은순</option>
+                <option value="height-desc">키 큰순</option>
+                <option value="weight-desc">몸무게순</option>
+              </select>
+            </label>
+          </div>
         </div>
 
         <div id="catalogLoader" class="catalog-loader">
@@ -148,7 +135,7 @@
           <p>1,025종 도감을 불러오는 중...</p>
         </div>
 
-        <div id="pokedexGrid" class="pokedex-grid" aria-live="polite"></div>
+        <div id="pokedexGrid" class="pokedex-grid" data-cols="3" aria-live="polite"></div>
 
         <div id="emptyState" class="empty-state hidden">
           <p class="empty-title">일치하는 포켓몬이 없습니다</p>
@@ -192,7 +179,7 @@
       </header>
 
       <div class="container view-body camera-page-stack">
-        <!-- 3-Tier Engine Selector -->
+        <!-- 2-Tier AI Engine Selector -->
         <div class="engine-bar" role="radiogroup" aria-label="사진 인식 AI 엔진">
           <button id="engineOnnxBtn" type="button" class="engine-card active">
             <span class="engine-card-title">🧠 딥러닝 AI (추천)</span>
@@ -201,10 +188,6 @@
           <button id="engineGeminiBtn" type="button" class="engine-card">
             <span class="engine-card-title">✨ Gemini Vision</span>
             <span class="engine-card-sub">인형·카드·손그림 초정밀 (API 키)</span>
-          </button>
-          <button id="engineOfflineBtn" type="button" class="engine-card">
-            <span class="engine-card-title">⚡ 오프라인 고속</span>
-            <span class="engine-card-sub">비행기 모드 · 배경 제거 색상 분석</span>
           </button>
         </div>
 
@@ -294,20 +277,10 @@
                 <h3>인식 결과</h3>
                 <span id="scanMethodBadge" class="badge-soft">대기 중</span>
               </div>
-              <div id="extractedSwatches" class="swatch-row"></div>
               <div id="scanMatchList" class="scan-match-list"></div>
               <p class="scan-tip">💡 배경이나 카드 테두리가 많으면 사진을 <b>손가락으로 드래그·확대</b>해 포켓몬만 맞춘 뒤 <b>이 영역 스캔</b>을 누르세요.</p>
             </div>
           </div>
-        </div>
-
-        <!-- Sample Quick Test -->
-        <div class="card-panel">
-          <div class="sample-head">
-            <span>샘플 공식 사진으로 바로 테스트</span>
-            <span class="sample-hint">탭하면 AI 즉시 판별</span>
-          </div>
-          <div id="sampleGrid" class="sample-grid"></div>
         </div>
       </div>
     </section>
@@ -349,7 +322,7 @@
           <button id="colFavTab" type="button" class="seg-btn">❤️ 즐겨찾기</button>
         </div>
 
-        <div id="collectionGrid" class="pokedex-grid"></div>
+        <div id="collectionGrid" class="pokedex-grid" data-cols="3"></div>
         <div id="collectionEmpty" class="empty-state hidden">
           <p class="empty-title" id="collectionEmptyTitle">아직 등록한 포켓몬이 없습니다</p>
           <p class="empty-desc">포켓몬 상세 화면에서 <b>포획</b> 또는 <b>즐겨찾기</b> 버튼을 누르면 여기에 기록됩니다.</p>
@@ -475,6 +448,9 @@
     </nav>
   </div>
 
+  <!-- Floating iOS Photos-style Pinch Zoom Density Toast -->
+  <div id="zoomToast" class="zoom-toast hidden" aria-live="polite"></div>
+
   <!-- Pokémon Detail Sheet Modal -->
   <div id="detailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
     <div class="modal-sheet detail-sheet">
@@ -495,7 +471,6 @@
     </div>
   </div>
 
-  <canvas id="visionCanvas" width="96" height="96" class="hidden"></canvas>
   <script src="./app.js"></script>
 </body>
 </html>

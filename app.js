@@ -12,6 +12,7 @@
   const STORAGE_FAV = 'pokedex_pwa_fav_v1';
   const STORAGE_THEME = 'pokedex_pwa_theme_v1';
   const STORAGE_BANNER_DISMISSED = 'pokedex_pwa_ios_banner_v1';
+  const STORAGE_COLS = 'pokedex_pwa_cols_v1';
 
   const TYPES = {
     normal:   { ko: '노말',   bg: '#9CA3AF', fg: '#111827' },
@@ -119,14 +120,14 @@
   // =========================================================================
   // 2. APP STATE
   // =========================================================================
-  const PAGE_SIZE = 30;
+  const MIN_GRID_COLS = 2;
+  const MAX_GRID_COLS = 4;
   const state = {
     catalog: [],
     catalogMap: new Map(),
     evolutions: {},
     movesDict: {},
     movesByPoke: {},
-    colorIndex: {},
     searchMeta: {},
     matchMeta: new Map(),
     aiSearchResults: null,
@@ -134,6 +135,8 @@
     userPinnedSort: false,
     filtered: [],
     renderedCount: 0,
+    gridCols: Math.min(MAX_GRID_COLS, Math.max(MIN_GRID_COLS, Number(readStorage(STORAGE_COLS, '3')) || 3)),
+    justPinched: false,
     query: '',
     genFilter: 0,
     typeFilter: 'all',
@@ -168,7 +171,6 @@
   // DOM refs
   const searchInput = document.getElementById('searchInput');
   const clearSearchBtn = document.getElementById('clearSearchBtn');
-  const exampleQueryBar = document.getElementById('exampleQueryBar');
   const sentenceBar = document.getElementById('sentenceBar');
   const sentenceModeBadge = document.getElementById('sentenceModeBadge');
   const sentenceTagsText = document.getElementById('sentenceTagsText');
@@ -181,6 +183,10 @@
   const typeFilterList = document.getElementById('typeFilterList');
   const resultCount = document.getElementById('resultCount');
   const resetFilterBtn = document.getElementById('resetFilterBtn');
+  const zoomOutBtn = document.getElementById('zoomOutBtn');
+  const zoomInBtn = document.getElementById('zoomInBtn');
+  const zoomColsLabel = document.getElementById('zoomColsLabel');
+  const zoomToast = document.getElementById('zoomToast');
   const sortSelect = document.getElementById('sortSelect');
   const catalogLoader = document.getElementById('catalogLoader');
   const pokedexGrid = document.getElementById('pokedexGrid');
@@ -200,7 +206,6 @@
   // Camera view refs
   const engineOnnxBtn = document.getElementById('engineOnnxBtn');
   const engineGeminiBtn = document.getElementById('engineGeminiBtn');
-  const engineOfflineBtn = document.getElementById('engineOfflineBtn');
   const onnxStatusBox = document.getElementById('onnxStatusBox');
   const onnxStatusText = document.getElementById('onnxStatusText');
   const onnxProgressTrack = document.getElementById('onnxProgressTrack');
@@ -233,9 +238,7 @@
   const scanLaser = document.getElementById('scanLaser');
   const laserText = document.getElementById('laserText');
   const scanMethodBadge = document.getElementById('scanMethodBadge');
-  const extractedSwatches = document.getElementById('extractedSwatches');
   const scanMatchList = document.getElementById('scanMatchList');
-  const sampleGrid = document.getElementById('sampleGrid');
 
   // Collection & Settings refs
   const caughtCountNum = document.getElementById('caughtCountNum');
@@ -748,8 +751,7 @@ Rules:
       sortSelect.value = 'id-asc';
     }
 
-    // Update sentence UI bar & quick examples bar
-    exampleQueryBar.classList.toggle('hidden', Boolean(state.query.trim()));
+    // Update sentence UI bar
     if (evalRes.isSentence) {
       sentenceBar.classList.remove('hidden');
       const hasAi = state.aiSearchResults && state.aiSearchResults.query === state.query.trim();
@@ -791,15 +793,19 @@ Rules:
     else loadMoreWrap.classList.add('hidden');
   }
 
-  function appendNextBatch() {
+  function appendNextBatch(customCount = 0) {
     const start = state.renderedCount;
-    const end = Math.min(state.filtered.length, start + PAGE_SIZE);
+    const batchSize = customCount > 0 ? customCount : state.gridCols * 12;
+    const end = Math.min(state.filtered.length, start + batchSize);
     if (start >= end) { loadMoreWrap.classList.add('hidden'); return; }
     const frag = document.createElement('div');
     frag.innerHTML = state.filtered.slice(start, end).map(createCardHTML).join('');
     while (frag.firstElementChild) {
       const card = frag.firstElementChild;
-      card.addEventListener('click', () => openDetail(Number(card.dataset.id)));
+      card.addEventListener('click', () => {
+        if (state.justPinched) return;
+        openDetail(Number(card.dataset.id));
+      });
       pokedexGrid.appendChild(card);
     }
     state.renderedCount = end;
@@ -810,6 +816,121 @@ Rules:
     } else {
       loadMoreWrap.classList.add('hidden');
     }
+  }
+
+  // iOS Photos-style Grid Density Zoom (2 cols = zoomed in / large, 3 cols = balanced, 4 cols = zoomed out / many)
+  let zoomToastTimer = null;
+  function showZoomToast(cols) {
+    if (!zoomToast) return;
+    const desc = cols === 2 ? '확대 · 크게 보기' : cols === 4 ? '축소 · 많이 보기' : '기본 보기';
+    zoomToast.textContent = `${cols}열 (${desc})`;
+    zoomToast.classList.remove('hidden');
+    clearTimeout(zoomToastTimer);
+    zoomToastTimer = setTimeout(() => zoomToast.classList.add('hidden'), 1100);
+  }
+
+  function setGridCols(cols, showToast = false) {
+    const clamped = Math.min(MAX_GRID_COLS, Math.max(MIN_GRID_COLS, Math.round(Number(cols) || 3)));
+    const changed = clamped !== state.gridCols;
+    state.gridCols = clamped;
+    writeStorage(STORAGE_COLS, String(clamped));
+
+    pokedexGrid.dataset.cols = String(clamped);
+    collectionGrid.dataset.cols = String(clamped);
+    if (zoomColsLabel) zoomColsLabel.textContent = `${clamped}열`;
+    if (zoomInBtn) zoomInBtn.disabled = clamped <= MIN_GRID_COLS;
+    if (zoomOutBtn) zoomOutBtn.disabled = clamped >= MAX_GRID_COLS;
+
+    if (showToast) showZoomToast(clamped);
+
+    // Ensure complete rows & fill viewport when zooming out on Pokédex tab
+    if (state.activeTab === 'dex' && state.renderedCount < state.filtered.length) {
+      const rem = state.renderedCount % clamped;
+      if (rem !== 0) appendNextBatch(clamped - rem);
+      if (changed && document.body.offsetHeight < window.innerHeight + 300) {
+        appendNextBatch();
+      }
+    }
+  }
+
+  function attachPinchZoom(gridEl) {
+    if (!gridEl) return;
+    let pinching = false;
+    let startDist = 0;
+    let pinchDidStep = false;
+    let wheelAccum = 0;
+    let wheelLockUntil = 0;
+
+    const touchDist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+
+    gridEl.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        pinching = true;
+        pinchDidStep = false;
+        startDist = Math.max(10, touchDist(e.touches));
+        gridEl.style.transition = 'none';
+      }
+    }, { passive: true });
+
+    gridEl.addEventListener('touchmove', (e) => {
+      if (!pinching || e.touches.length !== 2) return;
+      e.preventDefault();
+      const curDist = Math.max(10, touchDist(e.touches));
+      const ratio = curDist / startDist;
+
+      // Subtle iOS Photos elastic feedback during active pinch
+      const visualScale = Math.max(0.93, Math.min(1.07, 1 + (ratio - 1) * 0.25));
+      gridEl.style.transform = `scale(${visualScale.toFixed(4)})`;
+
+      if (ratio >= 1.22) {
+        if (state.gridCols > MIN_GRID_COLS) {
+          setGridCols(state.gridCols - 1, true);
+          pinchDidStep = true;
+        }
+        startDist = curDist;
+      } else if (ratio <= 0.80) {
+        if (state.gridCols < MAX_GRID_COLS) {
+          setGridCols(state.gridCols + 1, true);
+          pinchDidStep = true;
+        }
+        startDist = curDist;
+      }
+    }, { passive: false });
+
+    const endPinch = () => {
+      if (!pinching) return;
+      pinching = false;
+      gridEl.style.transition = '';
+      gridEl.style.transform = '';
+      if (pinchDidStep) {
+        state.justPinched = true;
+        setTimeout(() => { state.justPinched = false; }, 260);
+      }
+    };
+    gridEl.addEventListener('touchend', endPinch, { passive: true });
+    gridEl.addEventListener('touchcancel', endPinch, { passive: true });
+
+    // Prevent iOS Safari native gesture pinch on grid container
+    gridEl.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+    gridEl.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
+
+    // Desktop trackpad pinch / Ctrl + Mouse Wheel zoom
+    gridEl.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      const now = Date.now();
+      if (now < wheelLockUntil) return;
+      wheelAccum += e.deltaY;
+      if (wheelAccum <= -24) {
+        setGridCols(state.gridCols - 1, true);
+        wheelAccum = 0;
+        wheelLockUntil = now + 220;
+      } else if (wheelAccum >= 24) {
+        setGridCols(state.gridCols + 1, true);
+        wheelAccum = 0;
+        wheelLockUntil = now + 220;
+      }
+    }, { passive: false });
   }
 
   function resetAllFilters() {
@@ -1055,7 +1176,10 @@ Rules:
     const items = ids.map(id => state.catalogMap.get(id)).filter(Boolean);
     collectionGrid.innerHTML = items.map(createCardHTML).join('');
     collectionGrid.querySelectorAll('.poke-card').forEach(card => {
-      card.addEventListener('click', () => openDetail(Number(card.dataset.id)));
+      card.addEventListener('click', () => {
+        if (state.justPinched) return;
+        openDetail(Number(card.dataset.id));
+      });
     });
     collectionEmpty.classList.toggle('hidden', items.length > 0);
     collectionEmptyTitle.textContent = state.collectionMode === 'caught'
@@ -1063,7 +1187,7 @@ Rules:
   }
 
   // =========================================================================
-  // 7. INTERACTIVE CROPPER + 3-TIER AI PHOTO RECOGNITION
+  // 7. INTERACTIVE CROPPER + 2-TIER AI PHOTO RECOGNITION
   // =========================================================================
   function clampCropPan() {
     if (!state.cropImg) return;
@@ -1197,7 +1321,7 @@ Rules:
     } catch (_) {
       onnxProgressTrack.classList.add('hidden');
       preloadOnnxBtn.disabled = false;
-      onnxStatusText.textContent = '⚠️ 오프라인 상태이므로 오프라인 색상 분석으로 자동 전환됩니다. Wi-Fi 연결 시 딥러닝 AI를 미리 내려받을 수 있습니다.';
+      onnxStatusText.textContent = '⚠️ AI 모델을 불러오지 못했습니다. Wi-Fi 연결 상태에서 1회 내려받으면 이후 오프라인에서도 인식합니다.';
       return null;
     } finally {
       state.onnxLoading = false;
@@ -1290,158 +1414,8 @@ Top 3 most likely Pokémon ranked by confidence (0.0-1.0). "id" MUST be official
     throw lastErr || new Error('Gemini 호출 실패');
   }
 
-  // Offline Fallback Engine (Border Flood-Fill + Lab/HSV)
-  function rgbToHsv(r, g, b) {
-    r /= 255; g /= 255; b /= 255;
-    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
-    let h = 0;
-    if (d !== 0) {
-      if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
-      else if (max === g) h = ((b - r) / d + 2) / 6;
-      else h = ((r - g) / d + 4) / 6;
-    }
-    return [h, max === 0 ? 0 : d / max, max];
-  }
-  const rgbToHex = (r, g, b) => '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
-
-  function colorDistance(a, b) {
-    const dr = a[0] - b[0], dg = a[1] - b[1], db = a[2] - b[2], rm = (a[0] + b[0]) / 2;
-    const rgbD = Math.sqrt((2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db) / 765;
-    const [h1, s1, v1] = rgbToHsv(a[0], a[1], a[2]), [h2, s2, v2] = rgbToHsv(b[0], b[1], b[2]);
-    let dh = Math.abs(h1 - h2) * 360; if (dh > 180) dh = 360 - dh;
-    const hsvD = (dh / 180) * 0.65 * Math.min(s1, s2) + Math.abs(s1 - s2) * 0.25 + Math.abs(v1 - v2) * 0.25;
-    return rgbD * 0.55 + hsvD * 0.45;
-  }
-
-  function histSimilarity(h1, h2) {
-    if (!h1 || !h2 || h1.length !== h2.length) return 0;
-    let inter = 0, dot = 0, n1 = 0, n2 = 0;
-    for (let i = 0; i < h1.length; i++) { inter += Math.min(h1[i], h2[i]); dot += h1[i] * h2[i]; n1 += h1[i] * h1[i]; n2 += h2[i] * h2[i]; }
-    return inter * 0.55 + ((n1 > 0 && n2 > 0) ? dot / (Math.sqrt(n1) * Math.sqrt(n2)) : 0) * 0.45;
-  }
-
-  function spatialGridSimilarity(g1, g2) {
-    if (!g1 || !g2 || g1.length !== 16 || g2.length !== 16) return null;
-    const evalOri = (flip) => {
-      let tw = 0, te = 0;
-      for (let gy = 0; gy < 4; gy++) for (let gx = 0; gx < 4; gx++) {
-        const c1 = g1[gy * 4 + gx], c2 = g2[gy * 4 + (flip ? 3 - gx : gx)];
-        const cov1 = c1[3] || 0, cov2 = c2[3] || 0, w = 0.25 + Math.max(cov1, cov2);
-        let e = Math.abs(cov1 - cov2) * 0.55;
-        if (cov1 > 0.05 && cov2 > 0.05) e += colorDistance(c1, c2) * 0.85;
-        te += e * w; tw += w;
-      }
-      return Math.exp(-(tw > 0 ? te / tw : 1) * 2.7);
-    };
-    return Math.max(evalOri(false), evalOri(true));
-  }
-
-  function runOfflineRecognition(croppedCanvas, genFilter, filenameHint) {
-    const canvas = document.getElementById('visionCanvas');
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    const S = 96;
-    canvas.width = S; canvas.height = S;
-    ctx.clearRect(0, 0, S, S); ctx.drawImage(croppedCanvas, 0, 0, S, S);
-    const data = ctx.getImageData(0, 0, S, S).data;
-
-    let trans = 0;
-    for (let i = 3; i < data.length; i += 4) if (data[i] < 140) trans++;
-    const hasAlphaBg = trans > S * S * 0.12;
-
-    const bgMask = new Uint8Array(S * S);
-    if (!hasAlphaBg) {
-      const q = [];
-      for (let x = 0; x < S; x++) { q.push(x, (S - 1) * S + x); bgMask[x] = 1; bgMask[(S - 1) * S + x] = 1; }
-      for (let y = 1; y < S - 1; y++) { q.push(y * S, y * S + S - 1); bgMask[y * S] = 1; bgMask[y * S + S - 1] = 1; }
-      let head = 0;
-      while (head < q.length) {
-        const idx = q[head++], cx = idx % S, cy = (idx / S) | 0, p4 = idx * 4;
-        for (const d of [1, -1, S, -S]) {
-          const ni = idx + d;
-          if (ni < 0 || ni >= S * S || bgMask[ni]) continue;
-          const nx = ni % S, ny = (ni / S) | 0;
-          if (Math.abs(nx - cx) + Math.abs(ny - cy) !== 1) continue;
-          if (Math.hypot((nx - S / 2) / (S / 2), (ny - S / 2) / (S / 2)) < 0.30) continue;
-          const np4 = ni * 4;
-          if (Math.hypot(data[np4] - data[p4], data[np4 + 1] - data[p4 + 1], data[np4 + 2] - data[p4 + 2]) < 36) {
-            bgMask[ni] = 1; q.push(ni);
-          }
-        }
-      }
-    }
-
-    const buckets = new Map(), hist = new Array(15).fill(0);
-    let minX = S, minY = S, maxX = 0, maxY = 0;
-    for (let y = 2; y < S - 2; y++) for (let x = 2; x < S - 2; x++) {
-      const idx = y * S + x, i = idx * 4;
-      if (data[i + 3] < 140 || bgMask[idx]) continue;
-      const r = data[i], g = data[i + 1], b = data[i + 2];
-      const dx = (x - S / 2) / (S / 2), dy = (y - S / 2) / (S / 2);
-      const cw = hasAlphaBg ? Math.max(0.3, 1.35 - Math.hypot(dx, dy)) : Math.exp(-1.5 * (dx * dx + dy * dy));
-      if (x < minX) minX = x; if (y < minY) minY = y; if (x > maxX) maxX = x; if (y > maxY) maxY = y;
-      const [h, s, v] = rgbToHsv(r, g, b);
-      const w = (v < 0.14 && s < 0.35) ? 0.26 * cw : (0.75 + s * 0.8) * cw;
-      if (s < 0.16 || v < 0.14) hist[v < 0.28 ? 12 : v < 0.76 ? 13 : 14] += w;
-      else hist[Math.floor(h * 12) % 12] += w;
-      const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
-      const ent = buckets.get(key);
-      if (ent) { ent.w += w; ent.r += r * w; ent.g += g * w; ent.b += b * w; }
-      else buckets.set(key, { w, r: r * w, g: g * w, b: b * w });
-    }
-    const hsum = hist.reduce((a, b) => a + b, 0) || 1;
-    const normHist = hist.map(v => v / hsum);
-    const merged = [];
-    for (const item of Array.from(buckets.values()).sort((a, b) => b.w - a.w)) {
-      const rgb = [item.r / item.w, item.g / item.w, item.b / item.w];
-      const close = merged.find(m => Math.hypot(m.rgb[0] - rgb[0], m.rgb[1] - rgb[1], m.rgb[2] - rgb[2]) < 42);
-      if (close) { const t = close.w + item.w; close.rgb = close.rgb.map((v, k) => (v * close.w + rgb[k] * item.w) / t); close.w = t; }
-      else if (merged.length < 6) merged.push({ rgb, w: item.w });
-    }
-    const totW = merged.reduce((s, m) => s + m.w, 0) || 1;
-    const colors = merged.slice(0, 5).map(m => ({ rgb: m.rgb.map(Math.round), hex: rgbToHex(m.rgb[0], m.rgb[1], m.rgb[2]), w: m.w / totW }));
-
-    const bw = Math.max(1, maxX - minX + 1), bh = Math.max(1, maxY - minY + 1), grid = [];
-    for (let gy = 0; gy < 4; gy++) {
-      const y0 = minY + Math.floor(gy * bh / 4), y1 = minY + Math.max(Math.floor((gy + 1) * bh / 4), Math.floor(gy * bh / 4) + 1);
-      for (let gx = 0; gx < 4; gx++) {
-        const x0 = minX + Math.floor(gx * bw / 4), x1 = minX + Math.max(Math.floor((gx + 1) * bw / 4), Math.floor(gx * bw / 4) + 1);
-        let sr = 0, sg = 0, sb = 0, cnt = 0, tot = 0;
-        for (let yy = y0; yy < Math.min(S, y1); yy++) for (let xx = x0; xx < Math.min(S, x1); xx++) {
-          tot++; const idx = yy * S + xx; if (data[idx * 4 + 3] < 140 || bgMask[idx]) continue;
-          sr += data[idx * 4]; sg += data[idx * 4 + 1]; sb += data[idx * 4 + 2]; cnt++;
-        }
-        grid.push(cnt > 0 ? [Math.round(sr / cnt), Math.round(sg / cnt), Math.round(sb / cnt), cnt / Math.max(1, tot)] : [0, 0, 0, 0]);
-      }
-    }
-
-    const aspect = bw / bh, hint = (filenameHint || '').toLowerCase();
-    const results = [];
-    for (const p of state.catalog) {
-      if (genFilter > 0 && p.gen !== genFilter) continue;
-      const feat = state.colorIndex[String(p.id)];
-      if (!feat || !feat.colors?.length) continue;
-      const hSim = histSimilarity(normHist, feat.hist);
-      let r2i = 0, i2r = 0;
-      for (const rc of feat.colors) { let best = 1; for (const ec of colors) best = Math.min(best, colorDistance(rc.rgb, ec.rgb)); r2i += best * rc.w; }
-      for (const ec of colors) { let best = 1; for (const rc of feat.colors) best = Math.min(best, colorDistance(ec.rgb, rc.rgb)); i2r += best * ec.w; }
-      const pDist = colors.length ? colorDistance(feat.colors[0].rgb, colors[0].rgb) : 0.6;
-      const cSim = Math.exp(-(r2i * 0.42 + i2r * 0.33 + pDist * 0.25) * 3.0);
-      const gSim = spatialGridSimilarity(grid, feat.grid);
-      const aSim = Math.exp(-Math.abs(Math.log(Math.max(0.25, aspect) / Math.max(0.25, feat.aspect || 1))) * 1.4);
-      let score = (hasAlphaBg && gSim !== null) ? (gSim * 0.50 + hSim * 0.24 + cSim * 0.20 + aSim * 0.06) : (hSim * 0.45 + cSim * 0.38 + (gSim ?? 0.5) * 0.14 + aSim * 0.03);
-      score = Math.max(0.05, Math.min(0.99, score));
-      if (hint && (hint.includes(p.nameEn.toLowerCase()) || hint.includes(p.nameKo) || hint.includes(String(p.id).padStart(4, '0')))) score = Math.max(score, 0.94);
-      results.push({ id: p.id, nameKo: p.nameKo, types: p.types, score, reason: '' });
-    }
-    results.sort((a, b) => b.score - a.score);
-    return { matches: results.slice(0, 6), colors, badge: '⚡ 오프라인 배경 제거 색상 분석' };
-  }
-
-  function renderMatchResults(res, swatches) {
+  function renderMatchResults(res) {
     scanMethodBadge.textContent = res.badge;
-    extractedSwatches.innerHTML = swatches?.length
-      ? `<span>추출 색상:</span>` + swatches.map(c => `<span class="swatch-pill"><span class="swatch-dot" style="background:${c.hex}"></span><span>${Math.round(c.w * 100)}%</span></span>`).join('')
-      : '';
     scanMatchList.innerHTML = res.matches.map((m, idx) => `
       <button type="button" class="match-item ${idx === 0 ? 'top' : ''}" data-pick-id="${m.id}">
         <img src="${spriteUrl(m.id)}" alt="${m.nameKo}" />
@@ -1464,7 +1438,6 @@ Top 3 most likely Pokémon ranked by confidence (0.0-1.0). "id" MUST be official
     if (!state.cropImg) return;
     scanResultSection.classList.remove('hidden');
     scanLaser.classList.remove('hidden');
-    extractedSwatches.innerHTML = '';
 
     const cropped = document.createElement('canvas');
     drawCropCanvas(cropped, 240, false);
@@ -1482,24 +1455,20 @@ Top 3 most likely Pokémon ranked by confidence (0.0-1.0). "id" MUST be official
         scanMatchList.innerHTML = `<p class="section-sub">Gemini Vision AI가 사진을 정밀 판별하고 있습니다...</p>`;
         const res = await runGeminiRecognition(genFilter);
         scanLaser.classList.add('hidden');
-        renderMatchResults(res, null);
+        renderMatchResults(res);
         return;
       }
 
-      if (state.scanEngine === 'onnx') {
-        laserText.textContent = state.onnxSession ? '딥러닝 AI 추론 중...' : '1,025종 AI 준비 중...';
-        scanMatchList.innerHTML = `<p class="section-sub">1,025종 DenseNet121 AI가 얼굴·형태·색상을 분석 중입니다...</p>`;
-        const res = await runOnnxRecognition(cropped, genFilter);
-        if (res) {
-          scanLaser.classList.add('hidden');
-          renderMatchResults(res, null);
-          return;
-        }
+      laserText.textContent = state.onnxSession ? '딥러닝 AI 추론 중...' : '1,025종 AI 준비 중...';
+      scanMatchList.innerHTML = `<p class="section-sub">1,025종 DenseNet121 AI가 얼굴·형태·색상을 분석 중입니다...</p>`;
+      const res = await runOnnxRecognition(cropped, genFilter);
+      scanLaser.classList.add('hidden');
+      if (res) {
+        renderMatchResults(res);
+      } else {
+        scanMethodBadge.textContent = 'AI 모델 필요';
+        scanMatchList.innerHTML = `<p class="section-sub">인터넷에 연결된 상태에서 1회 <b>AI 미리 받기</b>를 완료하면 이후 오프라인에서도 인식할 수 있습니다.</p>`;
       }
-
-      laserText.textContent = '오프라인 분석 중...';
-      const offRes = runOfflineRecognition(cropped, genFilter, state.cropFilenameHint);
-      setTimeout(() => { scanLaser.classList.add('hidden'); renderMatchResults(offRes, offRes.colors); }, 180);
     } catch (err) {
       scanLaser.classList.add('hidden');
       scanMethodBadge.textContent = '오류';
@@ -1564,12 +1533,12 @@ Top 3 most likely Pokémon ranked by confidence (0.0-1.0). "id" MUST be official
   }
 
   function setScanEngine(eng) {
-    state.scanEngine = eng;
-    engineOnnxBtn.classList.toggle('active', eng === 'onnx');
-    engineGeminiBtn.classList.toggle('active', eng === 'gemini');
-    engineOfflineBtn.classList.toggle('active', eng === 'offline');
-    onnxStatusBox.classList.toggle('hidden', eng !== 'onnx');
-    geminiQuickBox.classList.toggle('hidden', eng !== 'gemini');
+    const mode = eng === 'gemini' ? 'gemini' : 'onnx';
+    state.scanEngine = mode;
+    engineOnnxBtn.classList.toggle('active', mode === 'onnx');
+    engineGeminiBtn.classList.toggle('active', mode === 'gemini');
+    onnxStatusBox.classList.toggle('hidden', mode !== 'onnx');
+    geminiQuickBox.classList.toggle('hidden', mode !== 'gemini');
     if (state.cropImg && !scanResultSection.classList.contains('hidden')) runRecognitionOnCurrentCrop();
   }
 
@@ -1671,7 +1640,6 @@ Top 3 most likely Pokémon ranked by confidence (0.0-1.0). "id" MUST be official
   document.querySelectorAll('.ios-tabbar .tab-item').forEach(btn => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
-  document.getElementById('quickCameraBtn').addEventListener('click', () => switchTab('camera'));
   document.getElementById('openInstallGuideBtn').addEventListener('click', () => switchTab('settings'));
   document.getElementById('dismissBannerBtn').addEventListener('click', () => {
     iosInstallBanner.classList.add('hidden');
@@ -1698,17 +1666,9 @@ Top 3 most likely Pokémon ranked by confidence (0.0-1.0). "id" MUST be official
     clearSearchBtn.classList.add('hidden');
     applyFilters(); searchInput.focus();
   });
-  document.querySelectorAll('#exampleChipList .example-chip').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const q = btn.dataset.q || btn.textContent;
-      searchInput.value = q;
-      state.query = q;
-      state.userPinnedSort = false;
-      clearSearchBtn.classList.remove('hidden');
-      applyFilters();
-    });
-  });
   aiSentenceBtn.addEventListener('click', runGeminiSentenceSearch);
+  zoomInBtn.addEventListener('click', () => setGridCols(state.gridCols - 1, true));
+  zoomOutBtn.addEventListener('click', () => setGridCols(state.gridCols + 1, true));
   sortSelect.addEventListener('change', () => {
     state.sortBy = sortSelect.value;
     state.userPinnedSort = true;
@@ -1717,7 +1677,7 @@ Top 3 most likely Pokémon ranked by confidence (0.0-1.0). "id" MUST be official
   document.getElementById('brandResetBtn').addEventListener('click', () => { resetAllFilters(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
   resetFilterBtn.addEventListener('click', resetAllFilters);
   document.getElementById('emptyResetBtn').addEventListener('click', resetAllFilters);
-  loadMoreBtn.addEventListener('click', appendNextBatch);
+  loadMoreBtn.addEventListener('click', () => appendNextBatch());
 
   document.getElementById('randomBtn').addEventListener('click', () => {
     if (state.catalog.length) openDetail(state.catalog[Math.floor(Math.random() * state.catalog.length)].id);
@@ -1762,7 +1722,6 @@ Top 3 most likely Pokémon ranked by confidence (0.0-1.0). "id" MUST be official
   // Camera & Cropper Events
   engineOnnxBtn.addEventListener('click', () => setScanEngine('onnx'));
   engineGeminiBtn.addEventListener('click', () => setScanEngine('gemini'));
-  engineOfflineBtn.addEventListener('click', () => setScanEngine('offline'));
   preloadOnnxBtn.addEventListener('click', () => ensureOnnxSession());
   document.getElementById('settingsPreloadAiBtn').addEventListener('click', () => { switchTab('camera'); ensureOnnxSession(); });
   document.getElementById('settingsClearAiBtn').addEventListener('click', async () => {
@@ -1869,23 +1828,24 @@ Top 3 most likely Pokémon ranked by confidence (0.0-1.0). "id" MUST be official
     applyTheme(state.themePref);
     syncGeminiKeyUI();
     setupInstallExperience();
+    setGridCols(state.gridCols, false);
+    attachPinchZoom(pokedexGrid);
+    attachPinchZoom(collectionGrid);
 
     const params = new URLSearchParams(location.search);
     const startTab = params.get('tab');
     if (['dex', 'camera', 'collection', 'settings'].includes(startTab)) switchTab(startTab);
 
     try {
-      const [cat, evos, moves, colorIdx, searchMeta] = await Promise.all([
+      const [cat, evos, moves, searchMeta] = await Promise.all([
         fetch('./data/catalog.json').then(r => r.json()),
         fetch('./data/evolutions.json').then(r => r.json()),
         fetch('./data/moves.json').then(r => r.json()),
-        fetch('./data/color_index.json').then(r => r.json()),
         fetch('./data/search_meta.json').then(r => r.json()).catch(() => ({})),
       ]);
       state.evolutions = evos;
       state.movesDict = moves.dict || {};
       state.movesByPoke = moves.byPokemon || {};
-      state.colorIndex = colorIdx;
       state.searchMeta = searchMeta || {};
 
       state.catalog = cat.map(p => {
@@ -1913,17 +1873,6 @@ Top 3 most likely Pokémon ranked by confidence (0.0-1.0). "id" MUST be official
       catalogLoader.classList.add('hidden');
       renderFilters();
       applyFilters();
-
-      // Render official sample photo cards
-      const sampleIds = [25, 6, 1, 7, 94, 133, 448, 658];
-      sampleGrid.innerHTML = sampleIds.map(id => {
-        const p = state.catalogMap.get(id);
-        return p ? `<button type="button" class="sample-card" data-sample-id="${id}"><img src="${spriteUrl(id)}" alt="${p.nameKo}" loading="lazy" /><span>${p.nameKo}</span></button>` : '';
-      }).join('');
-      sampleGrid.querySelectorAll('[data-sample-id]').forEach(btn => {
-        btn.addEventListener('click', () => loadPhotoAndScan(spriteUrl(Number(btn.dataset.sampleId)), ''));
-      });
-
       refreshSettingsStatus();
     } catch (_) {
       catalogLoader.innerHTML = `<p>도감 데이터를 불러오지 못했습니다. HTTPS 또는 로컬 웹 서버 환경에서 열어주세요.</p>`;

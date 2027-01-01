@@ -342,14 +342,75 @@ button, input, select { font-family: inherit; color: inherit; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   margin-bottom: 12px;
+  flex-wrap: wrap;
 }
 
 .toolbar-left { display: flex; align-items: center; gap: 10px; }
+.toolbar-right { display: flex; align-items: center; gap: 8px; }
 .result-count { font-size: 13.5px; color: var(--text-muted); }
 .result-count strong { color: var(--text); font-weight: 800; font-variant-numeric: tabular-nums; }
 .text-link { background: none; border: none; padding: 0; color: var(--accent); font-size: 13px; font-weight: 700; cursor: pointer; }
+
+/* iOS Photos-style Grid Zoom Controls */
+.zoom-stepper {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.zoom-btn {
+  width: 30px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.zoom-btn:hover:not(:disabled) { background: var(--surface-alt); }
+.zoom-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+.zoom-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-muted);
+  padding: 0 5px;
+  min-width: 30px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+
+.zoom-toast {
+  position: fixed;
+  top: calc(76px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  padding: 7px 15px;
+  border-radius: 999px;
+  background: rgba(18, 22, 32, 0.86);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  box-shadow: var(--shadow-md);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  pointer-events: none;
+}
 
 .sort-wrap select, .scan-gen-wrap select {
   height: 34px;
@@ -362,15 +423,36 @@ button, input, select { font-family: inherit; color: inherit; }
   color: var(--text);
 }
 
-/* Pokédex Grid Cards */
+/* Pokédex Grid Cards — iOS Photos-style Pinch Zoom (2 / 3 / 4 columns) */
 .pokedex-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 13px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  transform-origin: center top;
+  transition: transform 0.14s ease-out;
+  touch-action: pan-y;
 }
-@media (max-width: 1020px) { .pokedex-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .pokedex-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; } }
-@media (max-width: 480px) { .pokedex-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
+
+.pokedex-grid[data-cols="2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pokedex-grid[data-cols="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pokedex-grid[data-cols="4"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (min-width: 760px) {
+  .pokedex-grid[data-cols="2"] { gap: 18px; }
+  .pokedex-grid[data-cols="3"] { gap: 14px; }
+  .pokedex-grid[data-cols="4"] { gap: 11px; }
+}
 
 .poke-card {
   position: relative;
@@ -395,7 +477,7 @@ button, input, select { font-family: inherit; color: inherit; }
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 14px;
+  padding: 12px;
 }
 
 .card-art-wrap img {
@@ -446,6 +528,44 @@ button, input, select { font-family: inherit; color: inherit; }
 }
 .type-pill.lg { padding: 4px 13px; font-size: 13px; }
 
+/* Density Overrides: 2-col (Large Showcase) */
+.pokedex-grid[data-cols="2"] .card-art-wrap { padding: 16px; }
+.pokedex-grid[data-cols="2"] .card-name { font-size: 16.5px; }
+
+/* Density Overrides: 3-col (Balanced iOS Library) */
+@media (max-width: 600px) {
+  .pokedex-grid[data-cols="3"] .card-art-wrap { padding: 8px; }
+  .pokedex-grid[data-cols="3"] .card-info { padding: 7px 8px 9px; gap: 2px; }
+  .pokedex-grid[data-cols="3"] .card-num { font-size: 10.5px; }
+  .pokedex-grid[data-cols="3"] .card-name { font-size: 13.5px; }
+  .pokedex-grid[data-cols="3"] .card-name-en { display: none; }
+  .pokedex-grid[data-cols="3"] .type-pill { padding: 2px 6.5px; font-size: 10.5px; }
+  .pokedex-grid[data-cols="3"] .card-gen-tag { font-size: 9.5px; padding: 1px 5px; }
+}
+
+/* Density Overrides: 4-col (Compact iPhone Photos Grid) */
+.pokedex-grid[data-cols="4"] .poke-card { border-radius: 12px; }
+.pokedex-grid[data-cols="4"] .card-art-wrap { padding: 6px; }
+.pokedex-grid[data-cols="4"] .card-gen-tag { display: none; }
+.pokedex-grid[data-cols="4"] .card-badges { top: 4px; left: 4px; right: 4px; }
+.pokedex-grid[data-cols="4"] .card-status-icons { font-size: 10px; }
+.pokedex-grid[data-cols="4"] .card-info { padding: 5px 6px 7px; gap: 2px; }
+.pokedex-grid[data-cols="4"] .card-num { font-size: 10px; }
+.pokedex-grid[data-cols="4"] .card-name { font-size: 12px; }
+.pokedex-grid[data-cols="4"] .card-name-en { display: none; }
+.pokedex-grid[data-cols="4"] .type-row { gap: 3px; margin-top: 2px; }
+.pokedex-grid[data-cols="4"] .type-pill { padding: 1.5px 5.5px; font-size: 10px; }
+.pokedex-grid[data-cols="4"] .card-match-pills { display: none; }
+.pokedex-grid[data-cols="4"] .card-match-snippet { display: none; }
+
+@media (max-width: 440px) {
+  .pokedex-grid[data-cols="4"] .card-info { padding: 4px 4px 6px; }
+  .pokedex-grid[data-cols="4"] .card-num { font-size: 9px; }
+  .pokedex-grid[data-cols="4"] .card-name { font-size: 11px; }
+  .pokedex-grid[data-cols="4"] .type-row { gap: 2px; }
+  .pokedex-grid[data-cols="4"] .type-pill { padding: 1.5px 4.5px; font-size: 9.2px; }
+}
+
 /* Card Panel */
 .card-panel {
   background: var(--surface);
@@ -458,10 +578,10 @@ button, input, select { font-family: inherit; color: inherit; }
 /* AI Camera View */
 .engine-bar {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
-@media (max-width: 560px) { .engine-bar { grid-template-columns: 1fr; } }
+@media (max-width: 320px) { .engine-bar { grid-template-columns: 1fr; } }
 
 .engine-card {
   display: flex;
@@ -660,10 +780,6 @@ button, input, select { font-family: inherit; color: inherit; }
 .scan-matches-head h3 { margin: 0; font-size: 15px; font-weight: 800; }
 .badge-soft { font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--surface-alt); border: 1px solid var(--border); color: var(--text-muted); }
 
-.swatch-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; font-size: 12px; color: var(--text-muted); }
-.swatch-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface-alt); }
-.swatch-dot { width: 11px; height: 11px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.15); }
-
 .scan-match-list { display: flex; flex-direction: column; gap: 7px; }
 .match-item {
   display: flex; align-items: center; gap: 11px; width: 100%; padding: 8px 11px;
@@ -677,17 +793,6 @@ button, input, select { font-family: inherit; color: inherit; }
 .match-score { font-size: 13px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
 .match-reason { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; line-height: 1.35; }
 .scan-tip { margin: 10px 0 0; font-size: 12px; color: var(--text-muted); background: var(--surface-alt); padding: 8px 10px; border-radius: 10px; }
-
-.sample-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 800; margin-bottom: 10px; }
-.sample-hint { font-size: 11.5px; font-weight: 600; color: var(--text-muted); }
-.sample-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-@media (max-width: 520px) { .sample-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.sample-card {
-  display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 11px;
-  border: 1px solid var(--border); background: var(--surface-alt); cursor: pointer; text-align: left;
-}
-.sample-card img { width: 38px; height: 38px; object-fit: contain; flex-shrink: 0; }
-.sample-card span { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Collection & Settings */
 .progress-stats-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
@@ -901,40 +1006,6 @@ button, input, select { font-family: inherit; color: inherit; }
 .stat-bar { height: 100%; border-radius: 999px; }
 
 /* Descriptive Sentence Search UI */
-.example-query-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.example-label {
-  font-size: 11.5px;
-  font-weight: 800;
-  color: var(--accent);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.example-chip {
-  border: 1px dashed var(--border-strong);
-  background: var(--surface-alt);
-  color: var(--text);
-  border-radius: 999px;
-  padding: 4px 11px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  flex-shrink: 0;
-  transition: border-color 0.14s ease, background 0.14s ease;
-}
-
-.example-chip:hover {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
 .sentence-bar {
   background: var(--surface);
   border: 1.5px solid var(--accent);
